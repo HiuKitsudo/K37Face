@@ -5,4 +5,3 @@ FOUNDATION_EXPORT BOOL FK3VNHasUpdate(void);
 FOUNDATION_EXPORT BOOL FK3VNChecking(void);
 FOUNDATION_EXPORT void FK3VNCheckNow(UIViewController *host);
 FOUNDATION_EXPORT void FK3VNResetUpdates(void);
-FOUNDATION_EXPORT void FK3VNScheduleUpdates(void);

@@ -27,7 +27,7 @@ static NSString *FKPlusKey(NSString *key) {
     dispatch_once(&once, ^{
         prefs = [FBPPrefs new];
         NSDictionary *defaults = @{
-            FBPKeyDownloadQualityPicker:@YES, FBPKeyReelsHideOverlay:@YES,
+            FBPKeyNotifyUpdates:@YES, FBPKeyDownloadQualityPicker:@YES, FBPKeyReelsHideOverlay:@YES,
             FBPKeyLemSpeed:@1, FBPKeyLemFrame:@"none", FBPKeyLemPlate:@"none",
             FBPKeyLemTitle:@"", FBPKeyLemNameFont:@"", FBPKeyLemNameColorMode:@"default",
             FBPKeyFakeFollowerCount:@"1 triệu", FBPKeyFakeFollowingCount:@"199",

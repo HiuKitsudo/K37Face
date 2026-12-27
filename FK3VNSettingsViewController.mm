@@ -1,3 +1,4 @@
+#import "K37HomeView.h"
 #import "FK3VNUpdates.h"
 #import "FK19Services.h"
 #import "LEMDecor.h"
@@ -30,8 +31,10 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 @interface FK3VNSettingsViewController () <UIColorPickerViewControllerDelegate>
 @property (nonatomic, copy) NSString *colorKey;
 @property (nonatomic) BOOL colorChanged;
-@property (nonatomic,strong) UILabel *summaryLabel;
-@property (nonatomic,strong) UIStackView *summaryStack;
+@property(nonatomic,strong) K37HomeView *home;
+@property(nonatomic,copy) NSArray<NSDictionary *> *results;
+@property(nonatomic,strong) NSNumber *focusIndex;
+@property(nonatomic) BOOL searching;
 @property (nonatomic) BOOL clearing;
 @property (nonatomic,copy) NSString *selectedGroup;
 @property (nonatomic,copy) NSArray<FK3VNSettingRow *> *rows;
@@ -55,6 +58,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         [host isKindOfClass:UIAlertController.class] || [host isKindOfClass:FK3VNSettingsViewController.class]) return;
     FK3VNSettingsViewController *vc = [[self alloc] initWithStyle:UITableViewStyleInsetGrouped];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    [nav setNavigationBarHidden:YES animated:NO];
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
     nav.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
     active = nav;
@@ -77,32 +81,12 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     if (self.selectedGroup) {
         self.title = FK3VNL(self.selectedGroup);
     } else {
-        self.title = @"FK3VN";
+        self.title = @"K37Face";
         [self buildSections];
-        [self refreshSummary];
-        [self buildLeftBarButton];
+        [self installHome];
     }
     [self buildRightBarButton];
 }
-
-- (void)buildLeftBarButton {
-    NSString *currentCode = [FK3VNPrefs shared].languageOverride;
-    BOOL isSystem = currentCode.length == 0 || [currentCode isEqualToString:@"system"];
-    UIBarButtonItem *languageItem;
-    if (isSystem) {
-        languageItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"globe"]
-                                                          style:UIBarButtonItemStylePlain
-                                                         target:self
-                                                         action:@selector(languageTapped:)];
-    } else {
-        languageItem = [[UIBarButtonItem alloc] initWithTitle:FK3VNLanguageShortLabel(currentCode)
-                                                          style:UIBarButtonItemStylePlain
-                                                         target:self
-                                                         action:@selector(languageTapped:)];
-    }
-    self.navigationItem.leftBarButtonItem = languageItem;
-}
-
 
 - (void)buildRightBarButton {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:FK3VNL(@"fk_done")
@@ -113,11 +97,13 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     [FBPPrefs.shared commit];
     [self.navigationController dismissViewControllerAnimated:YES completion:nil];
 }
-- (void)languageTapped:(UIBarButtonItem *)sender {
+- (void)languageTapped:(UIView *)sender {
+    [self.home.search resignFirstResponder];
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:FK3VNL(@"fk_language")
                                                                      message:nil
                                                               preferredStyle:UIAlertControllerStyleActionSheet];
-    sheet.popoverPresentationController.barButtonItem = sender;
+    sheet.popoverPresentationController.sourceView=sender;
+    sheet.popoverPresentationController.sourceRect=sender.bounds;
 
     [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"fk_system")
                                                style:UIAlertActionStyleDefault
@@ -141,11 +127,10 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     [FK3VNPrefs shared].languageOverride = code;
     FK3VNInvalidateLanguageCache();
     [FBPPrefs.shared commit];
-    self.title = @"FK3VN";
+    self.title = @"K37Face";
     [self refreshSummary];
-    [self buildLeftBarButton];
+    [self filter:self.home.search.text];
     [self buildRightBarButton];
-    [self.tableView reloadData];
 }
 
 - (void)buildSections {
@@ -293,6 +278,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     NSArray *group_manage = @[
         row(@"fk_clearcache", NO, nil, nil),
         row(@"n_schedule", NO, nil, nil),
+        toggle(@"k_notify", FBPKeyNotifyUpdates),
         row(@"n_check", NO, nil, nil),
         row(@"n_report", NO, nil, nil),
         row(@"n_reset", NO, nil, nil),
@@ -326,17 +312,19 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.selectedGroup ? 1 : self.menuGroups.count;
+    return self.selectedGroup || self.searching ? 1 : self.menuGroups.count;
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.selectedGroup ? self.rows.count : self.menuGroups[section].count;
+    return self.searching ? self.results.count : self.selectedGroup ? self.rows.count : self.menuGroups[section].count;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (self.selectedGroup) return nil;
+    if (self.searching) return self.results.count ? [NSString stringWithFormat:@"%@  ·  %lu",FK3VNL(@"k_results"),(unsigned long)self.results.count] : FK3VNL(@"k_empty");
     NSArray *headers = @[@"fk_media", @"fk_content", @"fk_personal", @"n_utilities"];
     return section < (NSInteger)headers.count ? FK3VNL(headers[section]) : nil;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (self.searching && !self.results.count) return FK3VNL(@"k_hint");
     if (!self.selectedGroup) return nil;
     if ([self.selectedGroup isEqualToString:@"section_confirm"]) return FK3VNL(@"confirm_note");
     if ([self.selectedGroup isEqualToString:@"section_glass"]) return FK3VNL(@"n_glass_note");
@@ -351,6 +339,10 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 
 - (void)refreshVersionFooter {
     if (self.selectedGroup) return;
+    if (self.searching) {
+        if (self.tableView.tableFooterView) self.tableView.tableFooterView=nil;
+        return;
+    }
     UILabel *footer = self.versionLabel;
     if (!footer) {
         footer = [[UILabel alloc] initWithFrame:CGRectZero];
@@ -382,11 +374,11 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     UINavigationBar *bar = self.navigationController.navigationBar;
     self.navigationController.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
     BOOL black = FBPEnabled(FBPKeyOLED) && self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
-    self.tableView.backgroundColor = black ? UIColor.blackColor :
-        (self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark ?
-         [UIColor colorWithRed:0.062 green:0.055 blue:0.085 alpha:1] : [UIColor colorWithRed:0.961 green:0.953 blue:0.984 alpha:1]);
+    BOOL dark=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    K37PaintBackground(self.tableView,dark,black);
+    [self.home refreshValues];
     self.navigationController.view.backgroundColor = self.tableView.backgroundColor;
-    UIColor *accent = self.selectedGroup ? FK3VNGroupTint(self.selectedGroup) : FK3VNAccent();
+    UIColor *accent = K37Accent(dark);
     bar.tintColor = accent;
     self.navigationController.view.tintColor = accent;
     self.view.tintColor = accent;
@@ -407,6 +399,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:!self.selectedGroup animated:animated];
     [self applyAppearance];
     self.versionLabel.text = FK3VNVersionFooter();
     [self.tableView reloadData];
@@ -415,7 +408,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     BOOL top = self.selectedGroup == nil;
     FK3VNSettingRow *row = top ? nil : self.rows[indexPath.row];
-    NSString *key = top ? self.menuGroups[indexPath.section][indexPath.row] : row.titleKey;
+    NSDictionary *hit=self.searching ? self.results[indexPath.row] : nil;
+    NSString *key = hit ? hit[@"key"] : top ? self.menuGroups[indexPath.section][indexPath.row] : row.titleKey;
     NSString *reuse = top ? @"category" : @"option";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuse];
     if (!cell) {
@@ -435,6 +429,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     cell.imageView.image = FK3VNMenuIcon(key);
     cell.textLabel.text = title;
     cell.textLabel.textColor = quit ? UIColor.systemRedColor : UIColor.labelColor;
+    BOOL night=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    cell.backgroundColor=K37Panel(night);
     cell.accessoryView = nil;
     cell.accessibilityValue = nil;
     cell.detailTextLabel.text = nil;
@@ -442,7 +438,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     NSString *description = FK3VNLDesc(key);
     if (top) {
-        cell.detailTextLabel.text = description;
+        cell.textLabel.font=[[UIFontMetrics defaultMetrics] scaledFontForFont:[UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold]];
+        cell.detailTextLabel.text = hit ? [NSString stringWithFormat:@"%@  ·  %@",FK3VNL(hit[@"group"]),description] : description;
         if ([key isEqualToString:@"section_manage"] && FK3VNHasUpdate()) [self showUpdateDot:cell];
         return cell;
     }
@@ -478,6 +475,13 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     return cell;
 }
 
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    if (![view isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UITableViewHeaderFooterView *heading=(UITableViewHeaderFooterView *)view;
+    heading.textLabel.text=[self tableView:tableView titleForHeaderInSection:section];
+    heading.textLabel.textColor=UIColor.labelColor;
+    heading.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+}
 - (void)switchChanged:(UISwitch *)sender {
     if (sender.tag < 0 || (NSUInteger)sender.tag >= self.rows.count) return;
     FK3VNSettingRow *row = self.rows[sender.tag];
@@ -505,7 +509,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
-- (void)openMenuItem:(NSString *)key {
+- (void)openMenuItem:(NSString *)key focus:(NSNumber *)index {
     if ([key isEqualToString:@"fk_quit"]) { [self askToQuit]; return; }
     if ([key isEqualToString:@"fk_about"]) {
         FK3VNAboutViewController *about = [[FK3VNAboutViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -515,6 +519,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     NSArray *rows = self.rowsByGroup[key];
     if (!rows.count) return;
     FK3VNSettingsViewController *page = [[FK3VNSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    page.focusIndex=index;
     page.selectedGroup = key;
     page.rows = rows;
     [self.navigationController pushViewController:page animated:YES];
@@ -594,7 +599,11 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (!self.selectedGroup) {
-        [self openMenuItem:self.menuGroups[indexPath.section][indexPath.row]];
+        [self.home.search resignFirstResponder];
+        if (self.searching) {
+            NSDictionary *hit=self.results[indexPath.row];
+            [self openMenuItem:hit[@"group"] focus:hit[@"index"]];
+        } else [self openMenuItem:self.menuGroups[indexPath.section][indexPath.row] focus:nil];
         return;
     }
     FK3VNSettingRow *row = self.rows[indexPath.row];
@@ -628,66 +637,100 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
 }
+- (FK3VNSettingRow *)rowForQuickKey:(NSString *)key {
+    for (NSArray *items in self.rowsByGroup.allValues)
+        for (FK3VNSettingRow *row in items) if ([row.titleKey isEqualToString:key]) return row;
+    return nil;
+}
+- (void)installHome {
+    K37HomeView *home=[[K37HomeView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,500)];
+    self.home=home;
+    __weak FK3VNSettingsViewController *weakSelf=self;
+    home.queryChanged=^(NSString *text){ [weakSelf filter:text]; };
+    home.onDone=^{ [weakSelf dismissSelf]; };
+    home.onLanguage=^(UIView *source){ [weakSelf languageTapped:source]; };
+    home.themeChanged=^{
+        FK3VNSettingsViewController *page=weakSelf;
+        [page applyAppearance];
+        [page layoutSummary];
+        [page.tableView reloadData];
+    };
+    home.quickValue=^BOOL(NSString *key){
+        FK3VNSettingRow *row=[weakSelf rowForQuickKey:key];
+        return row.getter ? row.getter() : NO;
+    };
+    home.quickAction=^(NSString *key, BOOL value){
+        FK3VNSettingsViewController *page=weakSelf;
+        FK3VNSettingRow *row=[page rowForQuickKey:key];
+        if (!row.setter || row.notWiredYet) return;
+        row.setter(value);
+        [FBPPrefs.shared commit];
+        if ([key isEqualToString:@"fk_oled"]) [page applyAppearance];
+        [page.tableView reloadData];
+    };
+    self.tableView.tableHeaderView=home;
+    self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
+    [self refreshSummary];
+}
 - (void)refreshSummary {
-    if (self.selectedGroup) return;
-    if (!self.summaryStack) {
-        UIView *header = [UIView new];
-        header.backgroundColor = UIColor.clearColor;
-        UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"square.grid.2x2.fill"
-            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightSemibold]]];
-        mark.tintColor = UIColor.whiteColor;
-        mark.backgroundColor = FK3VNAccent();
-        mark.contentMode = UIViewContentModeCenter;
-        mark.layer.cornerRadius = 14;
-        mark.layer.cornerCurve = kCACornerCurveContinuous;
-        NSLayoutConstraint *width = [mark.widthAnchor constraintEqualToConstant:52];
-        width.priority = UILayoutPriorityDefaultHigh;
-        width.active = YES;
-        [mark.heightAnchor constraintEqualToConstant:52].active = YES;
-        UILabel *heading = [UILabel new];
-        heading.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2] scaledFontForFont:[UIFont systemFontOfSize:23 weight:UIFontWeightBold]];
-        heading.text = [@"FK3VN  v" stringByAppendingString:FBP_VERSION];
-        heading.adjustsFontForContentSizeCategory = YES;
-        heading.numberOfLines = 0;
-        self.summaryLabel = [UILabel new];
-        self.summaryLabel.numberOfLines = 0;
-        self.summaryLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        self.summaryLabel.adjustsFontForContentSizeCategory = YES;
-        self.summaryLabel.textColor = UIColor.secondaryLabelColor;
-        UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[heading,self.summaryLabel]];
-        labels.axis = UILayoutConstraintAxisVertical;
-        labels.spacing = 3;
-        self.summaryStack = [[UIStackView alloc] initWithArrangedSubviews:@[mark,labels]];
-        self.summaryStack.spacing = 14;
-        self.summaryStack.alignment = UIStackViewAlignmentCenter;
-        [header addSubview:self.summaryStack];
-        header.frame = CGRectMake(0,0,self.tableView.bounds.size.width,88);
-        self.tableView.tableHeaderView = header;
-    }
-    NSUInteger count = 0;
-    for (NSArray *rows in self.rowsByGroup.allValues) count += rows.count;
-    self.summaryLabel.text = [NSString stringWithFormat:@"%lu %@  ·  %lu %@",(unsigned long)self.rowsByGroup.count,
-        FK3VNL(@"n_groups"),(unsigned long)count,FK3VNL(@"n_options")];
-    self.title = FK3VNL(@"n_settings");
+    [self.home refresh];
     [self layoutSummary];
 }
 - (void)layoutSummary {
-    UIView *header = self.tableView.tableHeaderView;
-    if (!header || !self.summaryStack) return;
-    CGFloat width = self.tableView.bounds.size.width;
-    if (width < 100) return;
-    BOOL big = UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    if (self.summaryStack.arrangedSubviews.firstObject.hidden!=big) self.summaryStack.arrangedSubviews.firstObject.hidden = big;
-    CGFloat inset = MAX(20,self.tableView.layoutMargins.left);
-    CGFloat content = MAX(80,width - 2*inset);
-    CGSize required = [self.summaryStack systemLayoutSizeFittingSize:CGSizeMake(content,UILayoutFittingCompressedSize.height)
-        withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    CGFloat height = MAX(52,ceil(required.height));
-    self.summaryStack.frame = CGRectMake(inset,20,content,height);
-    if (fabs(header.bounds.size.height - height - 32) > 0.5) {
-        header.frame = CGRectMake(0,0,width,height+32);
-        self.tableView.tableHeaderView = header;
+    if (!self.home || self.selectedGroup) return;
+    CGFloat width=CGRectGetWidth(self.tableView.bounds);
+    if (width<200) return;
+    CGFloat height=[self.home arrange:width margin:MAX(18,self.tableView.layoutMargins.left) collapsed:self.searching];
+    if (height<1) return;
+    if (fabs(self.home.frame.size.height-height)>.5 || fabs(self.home.frame.size.width-width)>.5) {
+        BOOL focused=self.home.search.isFirstResponder;
+        self.home.frame=CGRectMake(0,0,width,height);
+        self.tableView.tableHeaderView=self.home;
+        if (focused && !self.home.search.isFirstResponder) [self.home.search becomeFirstResponder];
     }
+}
+- (void)filter:(NSString *)raw {
+    NSString *query=[K37Fold(raw) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    self.searching=query.length>0;
+    NSMutableArray *hits=[NSMutableArray array];
+    if (self.searching) {
+        NSArray *terms=[query componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        for (NSArray *section in self.menuGroups) {
+            for (NSString *group in section) {
+                NSArray *rows=self.rowsByGroup[group];
+                for (NSUInteger i=0;i<rows.count;i++) {
+                    FK3VNSettingRow *row=rows[i];
+                    NSString *hay=K37Fold([NSString stringWithFormat:@"%@ %@ %@ %@",FK3VNL(row.titleKey),FK3VNLDesc(row.titleKey),FK3VNL(group),row.titleKey]);
+                    BOOL matches=YES;
+                    for (NSString *term in terms) if (term.length && ![hay containsString:term]) { matches=NO;break; }
+                    if (matches) [hits addObject:@{@"group":group,@"index":@(i),@"key":row.titleKey}];
+                }
+            }
+        }
+    }
+    self.results=hits;
+    [self refreshVersionFooter];
+    [self layoutSummary];
+    [self.tableView reloadData];
+    [self.tableView setContentOffset:CGPointMake(0,-self.tableView.adjustedContentInset.top) animated:NO];
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (!self.focusIndex || self.focusIndex.unsignedIntegerValue>=self.rows.count) return;
+    NSIndexPath *index=[NSIndexPath indexPathForRow:self.focusIndex.integerValue inSection:0];
+    self.focusIndex=nil;
+    [self.tableView layoutIfNeeded];
+    [self.tableView scrollToRowAtIndexPath:index atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+    [self.tableView layoutIfNeeded];
+    UITableViewCell *cell=[self.tableView cellForRowAtIndexPath:index];
+    if (!cell) return;
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification,cell);
+    UIView *flash=[[UIView alloc] initWithFrame:cell.contentView.bounds];
+    flash.userInteractionEnabled=NO;
+    flash.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    flash.backgroundColor=[self.view.tintColor colorWithAlphaComponent:.17];
+    [cell.contentView insertSubview:flash atIndex:0];
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:.8 delay:.5 options:UIViewAnimationOptionAllowUserInteraction animations:^{flash.alpha=0;} completion:^(BOOL end){ [flash removeFromSuperview]; }];
 }
 
 - (NSString *)extraPreference:(NSString *)key {
@@ -751,7 +794,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 }
 - (void)message:(NSString *)text {
     if (!self.viewIfLoaded.window || self.presentedViewController) return;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"FK3VN" message:text preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"K37Face" message:text preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -900,7 +943,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         if ([root isKindOfClass:FK3VNSettingsViewController.class]) {
             FK3VNSettingsViewController *home = root;
             [home buildSections];
-            [home buildLeftBarButton];
+            home.home.search.text=@"";
+            [home filter:@""];
             [home buildRightBarButton];
             [home refreshSummary];
             [home.tableView reloadData];

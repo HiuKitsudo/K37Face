@@ -169,7 +169,7 @@
     NSDictionary *profile = @{
         @"PayloadType" : @"Configuration", @"PayloadVersion" : @1, @"PayloadUUID" : all,
         @"PayloadIdentifier" : [@"com.kitsudo.fk3vn.icon." stringByAppendingString:all],
-        @"PayloadDisplayName" : [@"FK3VN · " stringByAppendingString:name],
+        @"PayloadDisplayName" : [@"K37Face · " stringByAppendingString:name],
         @"PayloadDescription" : FBPL(@"row.lemicon.profile"),
         @"PayloadContent" : @[ @{
             @"PayloadType" : @"com.apple.webClip.managed", @"PayloadVersion" : @1, @"PayloadUUID" : clip,
@@ -179,7 +179,7 @@
         } ],
     };
     NSData *file = [NSPropertyListSerialization dataWithPropertyList:profile format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL];
-    NSURL *place = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"FK3VN-icon.mobileconfig"]];
+    NSURL *place = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"K37Face-icon.mobileconfig"]];
     if (!icon.length || ![file writeToURL:place atomically:YES]) {
         [FBPToastManager.shared showMessage:FBPL(@"row.lemicon.failed") success:NO];
         return;

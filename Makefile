@@ -13,24 +13,24 @@ ARCHS = arm64
 INSTALL_TARGET_PROCESSES = Facebook
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = FK3VN
+TWEAK_NAME = K37Face
 PLUS_DIRS = Plus/Core $(wildcard Plus/UI/* Plus/Features/*)
-FK3VN_FILES = Tweak.xm FK3VNPrefs.m FK3VNSettingsViewController.mm FK3VNL10n.m FK3VNUIUtils.m FK3VNAboutViewController.mm
-FK3VN_FILES += $(foreach d,$(PLUS_DIRS),$(wildcard $(d)/*.m $(d)/*.mm $(d)/*.xm $(d)/*.c))
-FK3VN_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -I. $(addprefix -I,$(PLUS_DIRS)) -include Plus/Core/FK3VNNamespace.h -include Plus/Core/FBPEarly.h -DFBP_VERSION='@"1.10.0"'
-FK3VN_FRAMEWORKS = UIKit Foundation CoreFoundation Photos QuartzCore CoreGraphics CoreText AVFoundation AVKit CoreMedia CoreVideo VideoToolbox WebKit PhotosUI ImageIO UniformTypeIdentifiers
+K37Face_FILES = Tweak.xm FK3VNPrefs.m FK3VNSettingsViewController.mm FK3VNL10n.m FK3VNUIUtils.m FK3VNAboutViewController.mm
+K37Face_FILES += $(foreach d,$(PLUS_DIRS),$(wildcard $(d)/*.m $(d)/*.mm $(d)/*.xm $(d)/*.c))
+K37Face_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -I. $(addprefix -I,$(PLUS_DIRS)) -include Plus/Core/FK3VNNamespace.h -include Plus/Core/FBPEarly.h -DFBP_VERSION='@"1.10.0"'
+K37Face_FRAMEWORKS = UIKit Foundation CoreFoundation Photos QuartzCore CoreGraphics CoreText AVFoundation AVKit CoreMedia CoreVideo VideoToolbox WebKit PhotosUI ImageIO UniformTypeIdentifiers
 ifeq ($(STANDALONE),1)
-FK3VN_LOGOS_DEFAULT_GENERATOR = internal
-FK3VN_CFLAGS += -DFK3VN_STANDALONE=1
-FK3VN_INSTALL_PATH = @rpath
+K37Face_LOGOS_DEFAULT_GENERATOR = internal
+K37Face_CFLAGS += -DFK3VN_STANDALONE=1
+K37Face_INSTALL_PATH = @rpath
 else
-FK3VN_FILES := $(filter-out Plus/Core/LEMHook.m,$(FK3VN_FILES))
-FK3VN_LIBRARIES = substrate
+K37Face_FILES := $(filter-out Plus/Core/LEMHook.m,$(K37Face_FILES))
+K37Face_LIBRARIES = substrate
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
-FK3VN_CFLAGS += -DFK3VN_ROOTHIDE=1
-FK3VN_LIBRARIES += roothide
+K37Face_CFLAGS += -DFK3VN_ROOTHIDE=1
+K37Face_LIBRARIES += roothide
 endif
-FK3VN_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
+K37Face_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
 endif
 include $(THEOS_MAKE_PATH)/tweak.mk
 

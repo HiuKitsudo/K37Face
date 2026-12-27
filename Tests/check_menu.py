@@ -20,7 +20,7 @@ for group in groups:
         assert f'@"{key}": @"{group}"' in utils,(key,group)
     assert f'@"{group}": [UIColor colorWithRed:' in utils,group
     visible +=keys
-assert len(visible)==len(set(visible))==94
+assert len(visible)==len(set(visible))==95
 tiles=set(re.findall(r'@"(\w+)": @"[^"]+"',utils.split("specs = @{")[1].split("};")[0]))
 required=set(visible+groups+['fk_about','fk_quit']+re.findall(r'@"key":@"(\w+)"',about))
 assert tiles==required,(tiles-required,required-tiles)
@@ -54,4 +54,15 @@ for key in ('n_tick','n_namehex','n_logohex','n_texthex','n_badgehex'):
     assert key in visible and '@"'+key+'":FBPKey' in ui
 assert '[weakSelf pickColor:key]' in ui and '[weakSelf restoreItem:key]' in ui
 assert 'removeOverrideForKey:mode' in ui and 'removeOverrideForKey:pref' in ui
-assert 'FK3VN  v' in ui and 'UIFontWeightBold' in ui
+home = read('Plus/Core/K37HomeView.m')
+assert '_brand.text=@"K37Face"' in home and 'UIFontWeightHeavy' in home and 'FBP_VERSION' in home
+assert 'self.focusIndex' in ui and 'scrollToRowAtIndexPath:index' in ui
+assert 'NSDiacriticInsensitiveSearch' in home and 'stringByReplacingOccurrencesOfString:@"đ"' in home
+assert 'row.setter(value)' in ui and 'row.getter()' in ui
+quick = re.findall(r'@"(\w+)"',home.split('_keys=@[')[1].split('];')[0])
+assert len(set(quick)) == len(quick) == 4 and set(quick) <= set(visible)
+assert 'fk_community' not in about and 'fk_sources' not in about
+for key in ('fk_license','fk_notices','fk_lem','fk_plus'):
+    assert key in about
+assert 'k_notify' in visible
+print('Verified four quick settings, search navigation, branding and credits.')

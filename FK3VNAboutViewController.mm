@@ -31,7 +31,7 @@
     self.groups = @[
         @[
             @{@"key":@"fk_author", @"title":@"Kitsudo", @"note":FK3VNL(@"fk_creator"), @"link":@"https://t.me/Kitsudo"},
-            @{@"key":@"fk_community", @"title":FK3VNL(@"fk_group"), @"note":@"@jtisvietnamrepo", @"link":@"https://t.me/jtisvietnamrepo"},
+
             @{@"key":@"fk_donate", @"title":FK3VNL(@"fk_support"), @"note":FK3VNL(@"fk_support_note"), @"link":@"https://k37ios.pages.dev/info/depictions/donate"}
         ],
         @[
@@ -41,16 +41,20 @@
         @[
             @{@"key":@"fk_license", @"title":@"GNU GPL v3.0", @"note":FK3VNL(@"license_hint"), @"text":FKLicenseText},
             @{@"key":@"fk_notices", @"title":FK3VNL(@"license_others"), @"note":FK3VNL(@"notices_hint"), @"text":FKNoticesText},
-            @{@"key":@"fk_sources", @"title":FK3VNL(@"source_code"), @"note":@"HiuKitsudo/FK3VN", @"link":@"https://github.com/HiuKitsudo/FK3VN"}
+
         ]
     ];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:NO animated:animated];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.groups.count; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return self.groups[section].count;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? [NSString stringWithFormat:@"FK3VN  ·  v%@", FBP_VERSION] : FK3VNL(section==1 ? @"fk_thanks" : @"licenses");
+    return section == 0 ? [NSString stringWithFormat:@"K37Face  ·  v%@", FBP_VERSION] : FK3VNL(section==1 ? @"fk_thanks" : @"licenses");
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return section == 1 ? FK3VNL(@"fk_thanks_note") : nil;

@@ -182,7 +182,7 @@ static void FK3VNInvokeOriginalAction(id target, SEL action, UIControl *sender, 
     NSString *actionTitle = FK3VNL([NSString stringWithFormat:@"confirm_%@_action", type]);
 
     __weak UIControl *weakSelf = self;
-    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"FK3VN"
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"K37Face"
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil];

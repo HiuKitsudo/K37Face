@@ -1,5 +1,0 @@
-{
-  "package": "com.kitsudo.fk3vn",
-  "version": "1.10.0",
-  "changelog": "• Menu có 17 nhóm và 94 tùy chọn. Mỗi nhóm có màu riêng và mô tả ngắn bằng tiếng Việt.\n• Chạm vòng tròn để chọn màu hoặc mũi tên để khôi phục từng tùy chọn về mặc định.\n• FK3VN tự kiểm tra cập nhật mỗi 24 giờ và đánh dấu bản mới bằng chấm đỏ.\n• Nút Thoát ứng dụng có xác nhận Hủy và Thoát. Ứng dụng về màn hình chính trước khi đóng.\n• Mục Thông tin & Giấy phép có mã nguồn, ghi công và giấy phép đọc được ngay trên máy."
-}

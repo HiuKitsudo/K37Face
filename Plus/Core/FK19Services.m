@@ -81,9 +81,9 @@ void FK19Report(UIViewController *host, UIView *anchor) {
         @"classesPresent":surfaces,@"observedHooksByCategory":counts,@"downloadsByStage":jobs,@"cacheSweeps":@(sweeps),@"lastClearedBytes":@(lastBytes)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:nil];
     if (!data) return;
-    NSURL *path=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"FK3VN-report.json"]];
+    NSURL *path=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"K37Face-report.json"]];
     if (![data writeToURL:path options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:nil]) {
-        UIAlertController *error=[UIAlertController alertControllerWithTitle:@"FK3VN" message:FK3VNL(@"n_report_error") preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *error=[UIAlertController alertControllerWithTitle:@"K37Face" message:FK3VNL(@"n_report_error") preferredStyle:UIAlertControllerStyleAlert];
         [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
         [host presentViewController:error animated:YES completion:nil]; return;
     }

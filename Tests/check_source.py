@@ -14,7 +14,8 @@ for key in actions:
     assert key in prefs or f'isEqualToString:@"{key}"' in ui,key
 features = '\n'.join(p.read_text('utf8') for p in (root/'Plus/Features').rglob('*') if p.suffix in {'.m','.mm','.xm'})
 for setting in re.findall(r'toggle\(@"\w+", (FBPKey\w+)\)',ui):
-    assert setting in features,setting
+    consumers = features if setting != 'FBPKeyNotifyUpdates' else read('FK3VNUpdates.m')
+    assert setting in consumers, setting
 for file in ['FBPReelsDownloader.xm','FBPStoryDownloader.xm','FK3VNFeedVideo.xm']:
     assert 'FBPDownloadPresentPicker(' in read(file),file
 assert 'exit(' not in ui

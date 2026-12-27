@@ -1,41 +1,66 @@
-"""Check the three build variants against the embedded public release contract."""
+"""Cross-check the K37Face release, localized menu and update transport."""
+from pathlib import Path
 import json
 import plistlib
 import re
-from pathlib import Path
-root=Path(__file__).resolve().parents[1]
-read=lambda path:(root/path).read_text('utf8')
-meta=json.loads(read('FK3VN-version.json'))
-v=meta['version']
-assert re.fullmatch(r'[0-9]+(?:\.[0-9]+){2}',v)
-assert meta['package']=='com.kitsudo.fk3vn' and meta['changelog'].strip()
-assert f'Version: {v}\n' in read('control') and f'@"{v}"' in read('Makefile')
-for name in ('FK3VN','FK3VNPlus'):
-    data=plistlib.loads((root/f'layout/Library/Application Support/{name}.bundle/Info.plist').read_bytes())
-    assert data['CFBundleVersion']==data['CFBundleShortVersionString']==v
-src=read('Plus/Core/FK3VNUpdates.m')
-ui=read('FK3VNSettingsViewController.mm')
-util=read('FK3VNUIUtils.m')
-assert 'https://api.github.com/repos/HiuKitsudo/FK3VN/releases/latest' in src
-assert 'https://raw.githubusercontent.com/HiuKitsudo/FK3VN/main/FK3VN-version.json' in src
-assert 'FK19Due(24,last,now)' in src and 'if (checking) return;' in src
+import unicodedata
+
+root = Path(__file__).resolve().parents[1]
+def read(path):
+    return (root/path).read_text('utf8')
+
+make = read('Makefile')
+version = re.search(r'^Version: (\d+\.\d+\.\d+)$', read('control'), re.M).group(1)
+assert 'Name: K37Face\n' in read('control') and 'Package: com.kitsudo.fk3vn\n' in read('control')
+assert f'@"{version}"' in make and 'TWEAK_NAME = K37Face' in make
+assert '$(FK3VN_FILES)' not in make and '$(K37Face_FILES)' in make
+assert (root/'K37Face.plist').is_file() and not (root/'FK3VN.plist').exists()
+for name in ['FK3VN', 'FK3VNPlus']:
+    data = plistlib.loads((root/f'layout/Library/Application Support/{name}.bundle/Info.plist').read_bytes())
+    assert data['CFBundleVersion'] == data['CFBundleShortVersionString'] == version
+for name in [f'K37Face-{version}-Rootless.deb', f'K37Face-{version}-RootHide.deb', 'K37Face.dylib', f'K37Face-{version}-Source.zip']:
+    assert name in read('README.md')
+src = read('Plus/Core/FK3VNUpdates.m')
+ui = read('FK3VNSettingsViewController.mm')
+home = read('Plus/Core/K37HomeView.m')
+util = read('FK3VNUIUtils.m')
+assert set(re.findall(r'https://[^"]+', src)) == {
+    'https://api.github.com/repos/HiuKitsudo/K37Face/releases/latest',
+    'https://github.com/HiuKitsudo/K37Face/releases/latest'
+}
+for term in ('tag_name','draft','prerelease','body','FBPKeyNotifyUpdates','FBPKeyLastNotifiedVersion',
+             'FK19Compare','static BOOL launched','if (checking) return;', 'HTTPShouldSetCookies=NO',
+             'URLCredentialStorage=nil','HTTPCookieStorage=nil','reply(nil)','524288','FK3VNChecking'):
+    assert term in src, term
+assert 'manifest' not in src and 'FK3VNScheduleUpdates' not in src
 assert 'FK3VNCheckIfDue();' in read('Plus/Core/FK19Services.m')
-assert 'FK3VNCheckNow(self)' in ui and ui.count('[self showUpdateDot:cell]')==2
+assert 'FK3VNCheckNow(self)' in ui and ui.count('[self showUpdateDot:cell]') == 2
 assert 'n_feedurl' not in ui and 'fk19.feedURL' not in src
-for name in ('FK3VN-%@-Rootless.deb','FK3VN-%@-RootHide.deb','FK3VN.dylib'):
-    assert name in src
-    assert name.replace('%@',v) in read('README.md')
-for key in ('tag_name','draft','prerelease','browser_download_url','body','assets','version','changelog'):
-    assert '@"'+key+'"' in src
-assert 'isEqual:link' in src and 'HTTPShouldSetCookies=NO' in src and 'URLCredentialStorage=nil' in src
 assert 'UIApplicationDidEnterBackgroundNotification' in util
-assert util.count('exit(EXIT_SUCCESS)')==1
+assert util.count('exit(EXIT_SUCCESS)') == 1
 assert util.index('app.applicationState!=UIApplicationStateBackground') < util.index('exit(EXIT_SUCCESS)')
-quit=ui.split('- (void)askToQuit {')[1].split('- (void)openMenuItem:')[0]
-assert quit.count('[alert addAction:')==2 and 'UIAlertControllerStyleAlert' in quit
-assert 'FK3VNLicense.inc' in read('FK3VNAboutViewController.mm')
+quit_section=ui.split('- (void)askToQuit {')[1].split('- (void)openMenuItem:')[0]
+assert quit_section.count('[alert addAction:') == 2 and 'UIAlertControllerStyleAlert' in quit_section
+about=read('FK3VNAboutViewController.mm')
+assert 'FK3VNLicense.inc' in about
+assert not any(s in about+src+ui for s in ('jtisvietnamrepo', 'HiuKitsudo/FK3VN', 'open_telegram','fk_sources'))
+keys = set(re.findall(r'FK3VNL\(@"(\w+)"\)', ui+home+about+src))
+keys.update('restore_one quit_confirm licenses fk_about k_notify k_notify_desc no_release n_update_error'.split())
+keys.update(f'k_theme{i}' for i in range(6))
+keys.update('kq_'+s for s in ['download_story','block_ads','anonymous_stories','fk_oled'])
+tables = {}
+embedded=read('FK3VNEmbedded.inc')
 for path in (root/'layout/Library/Application Support/FK3VN.bundle').rglob('Localizable.strings'):
     table={k:json.loads(val) for k,val in re.findall(r'^"(\w+)" = (".*");$',path.read_text('utf8'),re.M)}
-    for key in ('get_dylib','get_rootless','get_roothide','restore_one','quit_confirm','update_installed','update_published','view_releases','open_telegram','licenses','fk_about'):
-        assert table[key] and ('@'+json.dumps(table[key],ensure_ascii=False)) in read('FK3VNEmbedded.inc')
-print('Release metadata, update links, privacy, quit guards and localized actions passed.')
+    tables[path.parent.stem]=table
+    for key in keys:
+        assert table.get(key) and ('@"'+key+'": @'+json.dumps(table[key],ensure_ascii=False)) in embedded,(path,key)
+    assert len(set(table[f'k_theme{i}'] for i in range(6))) == 6
+    assert not any('FK3VN' in value for value in table.values())
+assert len(tables)==6
+def fold(s):
+    return ''.join(c for c in unicodedata.normalize('NFD',s.lower().replace('đ','d')) if not unicodedata.combining(c))
+for q,k in [('tai tin','download_story'),('AN DANH','anonymous_stories'),('đen oled','fk_oled'),('cap nhat','n_check')]:
+    hay=fold(tables['vi'][k]+' '+tables['vi'][k+'_desc'])
+    assert all(word in hay for word in fold(q).split()),(q,hay)
+print('Release metadata, update handling, localization, search terms and quit guards passed.')

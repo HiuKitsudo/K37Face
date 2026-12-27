@@ -140,6 +140,7 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"n_flat": @"section_notifications",
             @"fk_clearcache": @"section_manage",
             @"n_schedule": @"section_manage",
+            @"k_notify": @"section_manage",
             @"n_check": @"section_manage",
             @"n_report": @"section_manage",
             @"n_reset": @"section_manage",
@@ -157,7 +158,6 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"fk_about": [UIColor colorWithRed:24/255. green:119/255. blue:242/255. alpha:1],
             @"fk_quit": [UIColor colorWithRed:219/255. green:65/255. blue:67/255. alpha:1],
             @"fk_author": [UIColor colorWithRed:89/255. green:87/255. blue:199/255. alpha:1],
-            @"fk_community": [UIColor colorWithRed:24/255. green:119/255. blue:242/255. alpha:1],
             @"fk_donate": [UIColor colorWithRed:222/255. green:52/255. blue:120/255. alpha:1],
             @"fk_plus": [UIColor colorWithRed:24/255. green:119/255. blue:242/255. alpha:1],
             @"fk_lem": [UIColor colorWithRed:144/255. green:81/255. blue:217/255. alpha:1],
@@ -171,7 +171,6 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"section_manage": [UIColor colorWithRed:91/255. green:105/255. blue:126/255. alpha:1],
             @"fk_license": [UIColor colorWithRed:89/255. green:87/255. blue:199/255. alpha:1],
             @"fk_notices": [UIColor colorWithRed:13/255. green:147/255. blue:160/255. alpha:1],
-            @"fk_sources": [UIColor colorWithRed:39/255. green:48/255. blue:63/255. alpha:1],
         };
     });
     return palette[parents[key] ?: key] ?: FK3VNAccent();
@@ -186,7 +185,6 @@ UIImage *FK3VNMenuIcon(NSString *key) {
         specs = @{
             @"fk_license": @"doc.text.fill",
             @"fk_notices": @"books.vertical.fill",
-            @"fk_sources": @"chevron.left.forwardslash.chevron.right",
             @"section_download": @"arrow.down.circle.fill",
             @"section_reels": @"play.rectangle.fill",
             @"section_story": @"clock.fill",
@@ -255,7 +253,6 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"fk_oled": @"moon.fill",
             @"fk_dividers": @"line.horizontal.3",
             @"fk_author": @"person.fill",
-            @"fk_community": @"paperplane.fill",
             @"fk_donate": @"heart.fill",
             @"fk_plus": @"hand.thumbsup.fill",
             @"fk_lem": @"wand.and.stars",
@@ -304,6 +301,7 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"n_textmode": @"paintpalette.fill",
             @"n_texthex": @"eyedropper",
             @"n_reset": @"arrow.counterclockwise",
+            @"k_notify": @"bell.badge.fill",
             @"n_check": @"arrow.triangle.2.circlepath",
             @"n_report": @"doc.text.magnifyingglass",
         };
@@ -398,7 +396,7 @@ NSString *FK3VNVersionFooter(void) {
     NSString *model = FK3VNModelName();
     NSString *label = device.name;
     NSString *system = device.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPadOS" : @"iOS";
-    NSMutableString *text = [NSMutableString stringWithFormat:@"Facebook %@  ·  FK3VN %@\n%@  ·  %@ %@",
+    NSMutableString *text = [NSMutableString stringWithFormat:@"Facebook %@  ·  K37Face %@\n%@  ·  %@ %@",
         app ?: @"—", FBP_VERSION, model, system, device.systemVersion];
     if (label.length && ![label isEqualToString:device.model] && ![label isEqualToString:model] &&
         ![label isEqualToString:@"iPhone"] && ![label isEqualToString:@"iPad"]) {
