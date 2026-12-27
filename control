@@ -1,0 +1,10 @@
+Package: com.kitsudo.fk3vn
+Name: FK3VN
+Version: 1.10.0
+Architecture: iphoneos-arm64
+Description: Facebook mod by Kitsudo — tải video/reel/story, chặn quảng cáo, xem story ẩn danh, phát nền, OLED, thông báo, tùy chỉnh Reels, hồ sơ cục bộ, biểu tượng, dọn cache và xác nhận hành động. Nhấn giữ thanh tab hoặc logo Facebook để mở FK3VN.
+Maintainer: Kitsudo <https://t.me/Kitsudo>
+Author: Kitsudo
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), firmware (>= 15.0)
+Homepage: https://github.com/HiuKitsudo/FK3VN

@@ -1,0 +1,17 @@
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Tìm view controller đang hiển thị trên cùng (kể cả sau nhiều lớp present)
+/// trên keyWindow hiện tại của app. Trả về nil nếu không có window nào.
+FOUNDATION_EXPORT UIViewController * _Nullable FK3VNTopViewController(void);
+
+/// Mở URL bằng UIApplication (Safari/app tương ứng, ví dụ Telegram nếu đã cài).
+FOUNDATION_EXPORT void FK3VNOpenURL(NSString *urlString);
+
+FOUNDATION_EXPORT UIColor *FK3VNAccent(void);
+FOUNDATION_EXPORT UIColor *FK3VNGroupTint(NSString *key);
+FOUNDATION_EXPORT UIImage *FK3VNMenuIcon(NSString *key);
+FOUNDATION_EXPORT NSString *FK3VNVersionFooter(void);
+FOUNDATION_EXPORT void FK3VNCloseFacebook(UIViewController *source);
+NS_ASSUME_NONNULL_END
