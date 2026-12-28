@@ -1,3 +1,5 @@
+#import "K37HomeView.h"
+#import "FK3VNL10n.h"
 #import "FK3VNLicense.inc"
 #import "FK3VNAboutViewController.h"
 #import "FK3VNL10n.h"
@@ -22,8 +24,14 @@
 + (void)presentFromTopViewController { [self presentFromViewController:FK3VNTopViewController()]; }
 - (void)dismissSelf { [self.navigationController dismissViewControllerAnimated:YES completion:nil]; }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    K37ShowSectionHeader(self.tableView,FK3VNL(@"fk_about"),@"fk_about");
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.navigationItem.titleView=[UIView new];
     self.title = FK3VNL(@"fk_about");
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 68;

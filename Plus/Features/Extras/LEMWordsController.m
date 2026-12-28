@@ -1,3 +1,5 @@
+#import "K37HomeView.h"
+#import "FK3VNL10n.h"
 // See LEMWordsController.h.
 
 #import "LEMWordsController.h"
@@ -17,8 +19,14 @@
     return self;
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    K37ShowSectionHeader(self.tableView,FK3VNL(@"fk_lemwords"),@"fk_lemwords");
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.navigationItem.titleView=[UIView new];
     self.title = FBPL(@"row.lemwords.title");
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.view.tintColor = FBPTintColor();

@@ -64,3 +64,7 @@
 #define LEMHeadItem FK3VNLEMHeadItem
 #define LEMPill FK3VNLEMPill
 #define LEMPress FK3VNLEMPress
+
+#define FBPNavBarStandIn K37FBPNavBarStandIn
+#define FBPNavBarSession K37FBPNavBarSession
+#define FBPNavBarFlags K37FBPNavBarFlags

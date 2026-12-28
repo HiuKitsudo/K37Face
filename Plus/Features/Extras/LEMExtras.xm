@@ -182,7 +182,18 @@ static void lemBringToSpeed(FBVideoPlaybackController *player) {
 
 #pragma mark - Init
 
+%group K37UploadHD
+%hook FBMediaUploadQualitySettingsService
+- (BOOL)isHDVideoUploadEnabled {
+    return FBPEnabled(K37KeyVideoHD) ? YES : %orig;
+}
+%end
+%end
+
 void FBPInitExtras(void) {
+    if (lemHas("FBMediaUploadQualitySettingsService",@selector(isHDVideoUploadEnabled),NO)) {
+        FBP_ONCE(k37HD) { %init(K37UploadHD); }
+    }
     static BOOL ready;
     if (!ready) {
         ready = YES;

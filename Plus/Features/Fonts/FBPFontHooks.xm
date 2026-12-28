@@ -105,6 +105,7 @@ extern "C" void FBPReloadFonts(void) {
         FBPRegisterFontsIn(dir, NO, families);
     }
 
+    FBPRegisterFontsIn(FBPUserFontsDirectoryPath(), YES, families);
     for (NSString *family in @[@"Avenir Next",@"Georgia",@"Helvetica Neue",@"Palatino",@"Verdana",@"Trebuchet MS"]) {
         if ([UIFont fontNamesForFamilyName:family].count && ![families containsObject:family]) [families addObject:family];
     }

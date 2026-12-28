@@ -1,3 +1,5 @@
+#import "K37HomeView.h"
+#import "FK3VNL10n.h"
 // Lists and applies Facebook's built-in alternate app icons.
 
 #import "FBPAppIconController.h"
@@ -156,6 +158,32 @@ static UIColor *FBPTileBorder(void) { return [UIColor colorWithWhite:1.0 alpha:0
 @property (nonatomic, copy, nullable) NSString *selectedName;
 @end
 
+// UIKit can briefly report nil while SpringBoard commits an icon change.
+// Remember only an accepted icon. Never apply undeclared icons or web clips.
+static NSString *const K37IconKey=@"com.kitsudo.K37Face.confirmedAppIcon";
+static BOOL K37ChangingIcon;
+static NSUInteger K37IconRevision;
+static NSDictionary *K37Alternates(void) {
+    NSDictionary *info=NSBundle.mainBundle.infoDictionary;
+    NSDictionary *icons=UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad ?
+        info[@"CFBundleIcons~ipad"] : nil;
+    NSDictionary *entries=icons[@"CFBundleAlternateIcons"] ?: info[@"CFBundleIcons"][@"CFBundleAlternateIcons"];
+    return [entries isKindOfClass:NSDictionary.class] ? entries : @{};
+}
+
+static NSString *K37PreferredIcon(void) {
+    NSString *name=[NSUserDefaults.standardUserDefaults stringForKey:K37IconKey];
+    if (name.length && K37Alternates()[name]) return name;
+    if (name) [NSUserDefaults.standardUserDefaults removeObjectForKey:K37IconKey];
+    return nil;
+}
+
+void K37ForgetIcon(void) {
+    ++K37IconRevision;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:K37IconKey];
+}
+
+// Reconcile the UI on activation. Only a user tap may ask iOS to change the icon.
 @implementation FBPAppIconController
 
 - (instancetype)init {
@@ -178,7 +206,7 @@ static UIColor *FBPTileBorder(void) { return [UIColor colorWithWhite:1.0 alpha:0
         [icons addObjectsFromArray:[self customIconEntries]];
         [icons insertObject:@{ kName : kOwn, kTitle : FBPL(@"row.lemicon.own"), kImage : @"" } atIndex:0];
 
-        NSDictionary *declared = NSBundle.mainBundle.infoDictionary[@"CFBundleIcons"][@"CFBundleAlternateIcons"];
+        NSDictionary *declared = K37Alternates();
         for (NSDictionary *entry in icons.copy) {
             NSString *key = entry[kName];
             if (key && ![key isEqualToString:kOwn] && !declared[key]) [icons removeObject:entry];
@@ -191,8 +219,7 @@ static UIColor *FBPTileBorder(void) { return [UIColor colorWithWhite:1.0 alpha:0
 /// The fbplus_* alternate icons declared in the app's Info.plist, as row models.
 /// Empty on any build where no custom logo was injected.
 - (NSArray<NSDictionary *> *)customIconEntries {
-    NSDictionary *bundleIcons = NSBundle.mainBundle.infoDictionary[@"CFBundleIcons"];
-    NSDictionary *alternates = bundleIcons[@"CFBundleAlternateIcons"];
+    NSDictionary *alternates = K37Alternates();
     if (![alternates isKindOfClass:NSDictionary.class]) return @[];
 
     NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
@@ -229,10 +256,18 @@ static UIColor *FBPTileBorder(void) { return [UIColor colorWithWhite:1.0 alpha:0
     return base.localizedCapitalizedString;
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    K37ShowSectionHeader(self.tableView,FK3VNL(@"fk_appicon"),@"fk_appicon");
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.navigationItem.titleView=[UIView new];
     self.title = FBPL(@"row.appicon.title");
-    self.selectedName = [UIApplication.sharedApplication alternateIconName];
+    self.selectedName=UIApplication.sharedApplication.alternateIconName;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(k37IconChanged:)
+        name:UIApplicationDidBecomeActiveNotification object:nil];
 
     // Match the main settings screen: a fixed dark panel that never shifts with
     // the host app's OLED / dark / light state.
@@ -339,6 +374,7 @@ static UIColor *FBPTileBorder(void) { return [UIColor colorWithWhite:1.0 alpha:0
         tile.art.backgroundColor = own ? [UIColor colorWithWhite:1 alpha:0.10] : UIColor.clearColor;
         tile.art.image = own ? [UIImage fk3vn_fbp_symbolNamed:@"photo.badge.plus" size:30] : [UIImage imageNamed:entry[kImage]];
         tile.selected = name ? [name isEqualToString:current] : (current == nil);
+        [tile removeTarget:self action:@selector(tileTapped:) forControlEvents:UIControlEventTouchUpInside];
         [tile addTarget:self action:@selector(tileTapped:)
        forControlEvents:UIControlEventTouchUpInside];
     }
@@ -356,27 +392,59 @@ static UIColor *FBPTileBorder(void) { return [UIColor colorWithWhite:1.0 alpha:0
         return;
     }
 
-    NSString *title = name ? self.icons[index][kTitle] : FBPL(@"appicon.default");
-    NSString *previous = self.selectedName;
-    if (previous == name || [previous isEqualToString:name]) return;   // already applied
-
-    self.selectedName = name;
+if (K37ChangingIcon) return;
+    UIApplication *app=UIApplication.sharedApplication;
+    NSString *previous=app.alternateIconName;
+    if ((previous==name || [previous isEqualToString:name]) && (name || !K37PreferredIcon())) {
+        if (name) [NSUserDefaults.standardUserDefaults setObject:name forKey:K37IconKey];
+        self.selectedName=name;
+        [self.tableView reloadData];
+        return;
+    }
+    if (!name && !previous) {
+        K37ForgetIcon();
+        self.selectedName=nil;
+        [self.tableView reloadData];
+        return;
+    }
+    K37ChangingIcon=YES;
+    NSUInteger revision=++K37IconRevision;
+    self.selectedName=name;
     [self.tableView reloadData];
-
-    [UIApplication.sharedApplication setAlternateIconName:name
-                                       completionHandler:^(NSError *error) {
+    [app setAlternateIconName:name completionHandler:^(NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            K37ChangingIcon=NO;
+            if (revision!=K37IconRevision) { [self refreshK37Icon]; return; }
             if (error) {
-                self.selectedName = previous;   // revert the optimistic move
+                self.selectedName=UIApplication.sharedApplication.alternateIconName ?: previous;
                 [self.tableView reloadData];
                 [self showError:FBPL(@"appicon.error.failed")];
-            } else {
-                [FBPToastManager.shared
-                    showMessage:[NSString stringWithFormat:FBPL(@"appicon.applied"), title]
-                        success:YES];
+                return;
             }
+            if (name) [NSUserDefaults.standardUserDefaults setObject:name forKey:K37IconKey];
+            else K37ForgetIcon();
+
+            self.selectedName=name;
+            [self.tableView reloadData];
+
+
         });
     }];
+}
+
+- (void)refreshK37Icon {
+    if (K37ChangingIcon) return;
+    self.selectedName=UIApplication.sharedApplication.alternateIconName;
+    [self.tableView reloadData];
+}
+
+- (void)k37IconChanged:(NSNotification *)note {
+    [self refreshK37Icon];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refreshK37Icon];
 }
 
 #pragma mark - Helpers

@@ -2270,6 +2270,7 @@ void FBPInitOLEDHooks(void) {
             // Before anything is painted: with a theme just put on it is dark from here on.
             lemHoldWindows();
             if (LEMSeasonTheme()) FBPUpdateSystemStyle(UIUserInterfaceStyleDark);
+                    else if (gSeasonMoved) FBPUpdateSystemStyle(FBPSystemStyleFromScenes());
             if (gSeasonMoved) FBPSeasonChanged();
             FBPOLEDLogState("settings-changed");
             FBPNudgeOLEDRelayout();
@@ -2304,7 +2305,11 @@ void FBPInitOLEDHooks(void) {
 
         // There is no scene before main, and asking for one starts UIApplication too early.
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (@available(iOS 13.0, *)) FBPUpdateSystemStyle(FBPSystemStyleFromScenes());
+            if (LEMSeasonTheme()) {
+                lemHoldWindows();
+                FBPUpdateSystemStyle(UIUserInterfaceStyleDark);
+                if (gSeasonMoved) FBPSeasonChanged();
+            } else if (@available(iOS 13.0, *)) FBPUpdateSystemStyle(FBPSystemStyleFromScenes());
             FBPNudgeOLEDRelayout();
         });
         %init(FBPOLEDGlobal);

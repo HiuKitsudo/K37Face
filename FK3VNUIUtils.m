@@ -49,6 +49,10 @@ UIColor *FK3VNGroupTint(NSString *key) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         parents = @{
+            @"k_version": @"section_type",
+            @"k_facebook": @"section_feed",
+            @"k_ios": @"section_glass",
+            @"k_device": @"section_download",
             @"download_video": @"section_download",
             @"download_reels": @"section_download",
             @"download_story": @"section_download",
@@ -110,13 +114,13 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"fk_fakefollowers": @"section_profile",
             @"fk_fakefollowercount": @"section_profile",
             @"fk_fakefollowingcount": @"section_profile",
-            @"fk_fakeverified": @"section_badge",
-            @"n_symbol": @"section_badge",
-            @"fk_fakeverifiedcolor": @"section_badge",
-            @"n_badgehex": @"section_badge",
-            @"n_tick": @"section_badge",
-            @"n_size": @"section_badge",
-            @"n_lift": @"section_badge",
+            @"fk_fakeverified": @"section_profile",
+            @"n_symbol": @"section_profile",
+            @"fk_fakeverifiedcolor": @"section_profile",
+            @"n_badgehex": @"section_profile",
+            @"n_tick": @"section_profile",
+            @"n_size": @"section_profile",
+            @"n_lift": @"section_profile",
             @"n_logotext": @"section_logo",
             @"n_logofont": @"section_logo",
             @"n_logomode": @"section_logo",
@@ -137,6 +141,30 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"n_links": @"section_app",
             @"n_notice": @"section_app",
             @"n_newest": @"section_notifications",
+            @"k_permission": @"section_notifications",
+            @"k_delivery": @"section_notifications",
+            @"k_push": @"section_notifications",
+            @"k_notify_export": @"section_notifications",
+            @"k_hide_reels": @"section_reels",
+            @"k_hide_seek": @"section_reels",
+            @"k_focus": @"section_play",
+            @"k_control": @"section_play",
+            @"k_video_hd": @"section_play",
+            @"k_nav": @"section_glass",
+            @"k_browser": @"section_app",
+            @"k_os": @"section_app",
+            @"k_calls": @"section_privacy",
+            @"k_mark": @"section_story",
+            @"k_groups": @"section_hide",
+            @"k_pages": @"section_hide",
+            @"k_fonts": @"section_type",
+            @"k_theme_buttons": @"section_app",
+            @"k_globaltheme": @"section_app",
+            @"k_advanced": @"section_profile",
+            @"k_title": @"section_profile",
+            @"k_logs": @"section_manage",
+            @"k_log_export": @"section_manage",
+            @"k_log_clear": @"section_manage",
             @"n_flat": @"section_notifications",
             @"fk_clearcache": @"section_manage",
             @"n_schedule": @"section_manage",
@@ -155,6 +183,7 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"section_profile": [UIColor colorWithRed:144/255. green:81/255. blue:217/255. alpha:1],
             @"section_confirm": [UIColor colorWithRed:19/255. green:157/255. blue:102/255. alpha:1],
             @"section_app": [UIColor colorWithRed:89/255. green:87/255. blue:199/255. alpha:1],
+            @"k_telegram": [UIColor colorWithRed:0.12 green:0.61 blue:0.88 alpha:1],
             @"fk_about": [UIColor colorWithRed:24/255. green:119/255. blue:242/255. alpha:1],
             @"fk_quit": [UIColor colorWithRed:219/255. green:65/255. blue:67/255. alpha:1],
             @"fk_author": [UIColor colorWithRed:89/255. green:87/255. blue:199/255. alpha:1],
@@ -163,7 +192,7 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"fk_lem": [UIColor colorWithRed:144/255. green:81/255. blue:217/255. alpha:1],
             @"section_play": [UIColor colorWithRed:231/255. green:94/255. blue:49/255. alpha:1],
             @"section_privacy": [UIColor colorWithRed:13/255. green:149/255. blue:135/255. alpha:1],
-            @"section_badge": [UIColor colorWithRed:21/255. green:135/255. blue:231/255. alpha:1],
+
             @"section_logo": [UIColor colorWithRed:38/255. green:103/255. blue:209/255. alpha:1],
             @"section_type": [UIColor colorWithRed:157/255. green:69/255. blue:184/255. alpha:1],
             @"section_glass": [UIColor colorWithRed:10/255. green:143/255. blue:188/255. alpha:1],
@@ -176,6 +205,19 @@ UIColor *FK3VNGroupTint(NSString *key) {
     return palette[parents[key] ?: key] ?: FK3VNAccent();
 }
 
+#include "K37Brand.inc"
+
+static UIImage *K37VersionImage(NSString *key) {
+    BOOL fb=[key isEqualToString:@"k_facebook"];
+    NSData *data=[[NSData alloc] initWithBase64EncodedString:fb ? K37FBMark : K37PlusMark options:0];
+    UIImage *mark=[UIImage imageWithData:data];
+    if (!mark) return nil;
+    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(27,27)];
+    UIImage *tile=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
+        [mark drawInRect:CGRectMake(0,0,27,27)];
+    }];
+    return [tile imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
 UIImage *FK3VNMenuIcon(NSString *key) {
     static NSDictionary<NSString *, NSString *> *specs;
     static NSMutableDictionary<NSString *, UIImage *> *cache;
@@ -194,6 +236,35 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"section_profile": @"person.crop.circle.fill",
             @"section_confirm": @"checkmark.shield.fill",
             @"section_app": @"paintbrush.fill",
+            @"k_telegram": @"paperplane.fill",
+            @"k_permission": @"bell.circle.fill",
+            @"k_delivery": @"clock.fill",
+            @"k_push": @"checkmark.shield.fill",
+            @"k_notify_export": @"square.and.arrow.up.fill",
+            @"k_hide_reels": @"rectangle.slash.fill",
+            @"k_hide_seek": @"slider.horizontal.3",
+            @"k_focus": @"music.note",
+            @"k_control": @"play.circle.fill",
+            @"k_video_hd": @"video.fill",
+            @"k_nav": @"rectangle.topthird.inset.filled",
+            @"k_browser": @"safari.fill",
+            @"k_os": @"iphone",
+            @"k_calls": @"phone.down.fill",
+            @"k_mark": @"eye.circle.fill",
+            @"k_groups": @"person.3.fill",
+            @"k_pages": @"flag.fill",
+            @"k_fonts": @"textformat",
+            @"k_theme_buttons": @"paintpalette.fill",
+            @"k_globaltheme": @"photo.fill",
+            @"k_advanced": @"slider.horizontal.3",
+            @"k_title": @"rosette",
+            @"k_version": @"sparkles",
+            @"k_facebook": @"app.fill",
+            @"k_ios": @"gearshape.fill",
+            @"k_device": @"iphone",
+            @"k_logs": @"doc.text.fill",
+            @"k_log_export": @"square.and.arrow.up",
+            @"k_log_clear": @"trash.fill",
             @"fk_about": @"info.circle.fill",
             @"fk_quit": @"power",
             @"download_video": @"video.fill",
@@ -258,7 +329,7 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"fk_lem": @"wand.and.stars",
             @"section_play": @"play.circle.fill",
             @"section_privacy": @"hand.raised.fill",
-            @"section_badge": @"checkmark.seal.fill",
+
             @"section_logo": @"textformat.alt",
             @"section_type": @"textformat.size",
             @"section_glass": @"square.stack.3d.up.fill",
@@ -307,20 +378,36 @@ UIImage *FK3VNMenuIcon(NSString *key) {
         };
     });
     if (cache[key]) return cache[key];
+    if ([key isEqualToString:@"k_version"] || [key isEqualToString:@"k_facebook"]) {
+        UIImage *image=K37VersionImage(key);
+        if (image) { cache[key]=image; return image; }
+    }
     NSString *name = specs[key];
     UIColor *fill = FK3VNGroupTint(key);
+    static NSDictionary<NSString *,UIColor *> *profile;
+    static dispatch_once_t profileOnce;
+    dispatch_once(&profileOnce,^{
+        profile=@{@"fk_fakeverified":UIColor.systemTealColor, @"fk_fakefollowers":UIColor.systemOrangeColor,
+            @"fk_fakefollowercount":UIColor.systemPinkColor, @"fk_fakefollowingcount":UIColor.systemIndigoColor,
+            @"fk_fakeverifiedcolor":UIColor.systemOrangeColor, @"n_frame":UIColor.systemBlueColor,
+            @"k_title":UIColor.systemPinkColor, @"k_advanced":UIColor.systemRedColor,
+            @"fk_lemownname":UIColor.systemOrangeColor, @"n_size":UIColor.systemPinkColor,
+            @"n_lift":UIColor.systemIndigoColor, @"n_tick":UIColor.systemOrangeColor,
+            @"n_symbol":UIColor.systemTealColor};
+    });
+    fill=profile[key] ?: fill;
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration
-        configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
+        configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold];
     UIImage *symbol = [UIImage systemImageNamed:name ?: @"gear" withConfiguration:config];
     if (!symbol) symbol = [UIImage systemImageNamed:@"gear" withConfiguration:config];
     UIImage *glyph = [symbol imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30,30)];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(27,27)];
     UIImage *tile = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
         [fill setFill];
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0,0,30,30) cornerRadius:7] fill];
-        CGFloat scale = MIN(1, 20 / MAX(1, MAX(glyph.size.height, glyph.size.width)));
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0,0,27,27) cornerRadius:7] fill];
+        CGFloat scale = MIN(1, 18 / MAX(1, MAX(glyph.size.height, glyph.size.width)));
         CGFloat w = glyph.size.width * scale, h = glyph.size.height * scale;
-        [glyph drawInRect:CGRectMake((30-w)/2, (30-h)/2, w, h)];
+        [glyph drawInRect:CGRectMake((27-w)/2, (27-h)/2, w, h)];
     }];
     cache[key] = [tile imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
     return cache[key];
@@ -388,21 +475,13 @@ static NSString *FK3VNModelName(void) {
     return names[code] ?: (code.length ? code : UIDevice.currentDevice.model);
 }
 
-NSString *FK3VNVersionFooter(void) {
+NSDictionary<NSString *,NSString *> *K37DeviceValues(void) {
     NSString *app = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     if (![app isKindOfClass:NSString.class] || !app.length)
         app = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"];
     UIDevice *device = UIDevice.currentDevice;
-    NSString *model = FK3VNModelName();
-    NSString *label = device.name;
-    NSString *system = device.userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"iPadOS" : @"iOS";
-    NSMutableString *text = [NSMutableString stringWithFormat:@"Facebook %@  ·  K37Face %@\n%@  ·  %@ %@",
-        app ?: @"—", FBP_VERSION, model, system, device.systemVersion];
-    if (label.length && ![label isEqualToString:device.model] && ![label isEqualToString:model] &&
-        ![label isEqualToString:@"iPhone"] && ![label isEqualToString:@"iPad"]) {
-        [text appendFormat:@"\n%@", label];
-    }
-    return text;
+    return @{@"k_version":FBP_VERSION, @"k_facebook":app.length ? app : @"—",
+             @"k_ios":device.systemVersion, @"k_device":FK3VNModelName()};
 }
 
 // A confirmed quit first asks the system for a normal Home transition.

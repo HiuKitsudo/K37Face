@@ -3175,7 +3175,6 @@ static void FBPAttachBadgeForMatch(UIView *view, NSString *target) {
     CGFloat appliedLift = 0;
     if (isProfileMainName) {
         CGFloat lift = [FBPPrefs.shared doubleForKey:FBPKeyFakeVerifiedLift];
-        if (lift == 2.0) lift = 0.0; // legacy default: real badge sits on cap centre, not lifted
         if (lift < -2.0) lift = -2.0;
         if (lift > 10.0) lift = 10.0;
         appliedLift = lift;

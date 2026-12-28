@@ -10,10 +10,14 @@ FOUNDATION_EXPORT NSString *K37Fold(NSString *text);
 @property(nonatomic,copy) void (^themeChanged)(void);
 @property(nonatomic,copy) void (^onDone)(void);
 @property(nonatomic,copy) void (^onLanguage)(UIView *);
-@property(nonatomic,copy) BOOL (^quickValue)(NSString *);
-@property(nonatomic,copy) void (^quickAction)(NSString *,BOOL);
 @property(nonatomic,readonly) UISearchTextField *search;
 - (void)refresh;
 - (void)refreshValues;
 - (CGFloat)arrange:(CGFloat)width margin:(CGFloat)inset collapsed:(BOOL)collapsed;
 @end
+
+FOUNDATION_EXPORT void K37ShowSectionHeader(UITableView *table, NSString *title, NSString *iconKey);
+
+FOUNDATION_EXPORT NSString *K37PaletteName(void);
+FOUNDATION_EXPORT UIImage *K37Wallpaper(void);
+FOUNDATION_EXPORT UIColor *K37BarTone(void);

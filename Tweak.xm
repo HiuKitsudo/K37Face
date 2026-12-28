@@ -1,3 +1,5 @@
+extern BOOL K37UserConfirmedStory(void);
+thread_local BOOL K37ActionReplaying=NO;
 #import <UIKit/UIKit.h>
 #import "FK3VNPrefs.h"
 #import "FK3VNSettingsViewController.h"
@@ -32,7 +34,7 @@ static BOOL FK3VNCanHook(NSString *name, SEL sel) {
 %hook FBSnacksUnifiedSeenStateMutator
 
 - (void)markStoryAsSeen:(id)story {
-    if ([FK3VNPrefs shared].anonymousStoriesEnabled) return;
+    if ([FK3VNPrefs shared].anonymousStoriesEnabled && !K37UserConfirmedStory()) return;
     %orig;
 }
 
@@ -121,7 +123,7 @@ static NSString * _Nullable FK3VNConfirmTypeForControl(UIControl *control) {
         return @"report";
     if (p.confirmFriendRequestEnabled && has(@[@"add friend", @"friend request", @"kết bạn", @"lời mời kết bạn"]))
         return @"friend_request";
-    if (p.confirmFollowEnabled && has(@[@"follow", @"theo dõi"]) && !has(@[@"unfollow", @"bỏ theo dõi"]))
+    if (p.confirmFollowEnabled && (has(@[@"follow", @"theo dõi", @"tham gia nhóm", @"join group"]) || [label hasPrefix:@"join "] || [label isEqualToString:@"join"] || [title isEqualToString:@"join"] || [title isEqualToString:@"tham gia"] || [label isEqualToString:@"tham gia"]) && !has(@[@"unfollow", @"bỏ theo dõi"]))
         return @"follow";
     if (p.confirmMessageEnabled && has(@[@"send message", @"gửi tin nhắn", @"nhắn tin"]))
         return @"message";
@@ -129,7 +131,7 @@ static NSString * _Nullable FK3VNConfirmTypeForControl(UIControl *control) {
         return @"comment";
     if (p.confirmShareEnabled && has(@[@"share", @"chia sẻ"]))
         return @"share";
-    if (p.confirmLikeEnabled && has(@[@"like", @"thích"]) && !has(@[@"unlike", @"bỏ thích", @"liked"]))
+    if (p.confirmLikeEnabled && has(@[@"like", @"thích", @"reaction_button", @"bày tỏ cảm xúc"]) && !has(@[@"unlike", @"bỏ thích", @"liked"]))
         return @"like";
     if (p.confirmPostEnabled && has(@[@"post", @"đăng bài", @"share to feed"]) && !has(@[@"comment", @"bình luận"]))
         return @"post";
@@ -143,7 +145,7 @@ static NSString * _Nullable FK3VNConfirmTypeForControl(UIControl *control) {
 static void FK3VNInvokeOriginalAction(id target, SEL action, UIControl *sender, UIEvent *event) {
     if (!target || !action || ![target respondsToSelector:action]) return;
     NSMethodSignature *sig = [target methodSignatureForSelector:action];
-    if (!sig) return;
+    if (!sig || sig.numberOfArguments>4) return;
     NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
     inv.selector = action;
     if (sig.numberOfArguments >= 3) [inv setArgument:&sender atIndex:2];
@@ -155,7 +157,12 @@ static void FK3VNInvokeOriginalAction(id target, SEL action, UIControl *sender, 
 %hook UIControl
 
 - (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
-    if ([self isKindOfClass:UISwitch.class] || [target isKindOfClass:FK3VNSettingsViewController.class]) {
+    if (K37ActionReplaying || FBPConfirmPromptVisible() || [self isKindOfClass:UISwitch.class] || [target isKindOfClass:FK3VNSettingsViewController.class]) {
+        %orig;
+        return;
+    }
+    if (action==@selector(handleControlEventFromSender:withEvent:) &&
+        [target isKindOfClass:NSClassFromString(@"CKComponentActionControlForwarder")]) {
         %orig;
         return;
     }
@@ -166,7 +173,7 @@ static void FK3VNInvokeOriginalAction(id target, SEL action, UIControl *sender, 
     }
 
     UIViewController *top = FK3VNTopViewController();
-    if (!top) {
+    if (!top || [top isKindOfClass:UIAlertController.class] || !target || !action) {
         // không tìm được nơi present -> để hành vi gốc chạy, tránh im lặng
         // nuốt mất thao tác của người dùng
         %orig;
@@ -182,13 +189,17 @@ static void FK3VNInvokeOriginalAction(id target, SEL action, UIControl *sender, 
     NSString *actionTitle = FK3VNL([NSString stringWithFormat:@"confirm_%@_action", type]);
 
     __weak UIControl *weakSelf = self;
-    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"K37Face"
+    NSString *heading = FK3VNL([NSString stringWithFormat:@"confirm_%@_title",type]);
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:heading
                                                                        message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil];
     UIAlertAction *proceedAction = [UIAlertAction actionWithTitle:actionTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         UIControl *strongSelf = weakSelf;
-        if (strongSelf) FK3VNInvokeOriginalAction(target, action, strongSelf, event);
+        if (!strongSelf.window || !strongSelf.enabled) return;
+        K37ActionReplaying=YES;
+        @try { FK3VNInvokeOriginalAction(target, action, strongSelf, event); }
+        @finally { K37ActionReplaying=NO; }
     }];
     // UIAlertAction không có API chính thức để đổi màu chữ nút — dùng KVC lên
     // key private "titleTextColor" (cách làm phổ biến, không đụng private

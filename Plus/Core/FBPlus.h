@@ -251,3 +251,13 @@ typedef NS_ENUM(NSInteger, FBPViewTag) {
 };
 
 NS_ASSUME_NONNULL_END
+
+#define FBPKeyGlassNavBar @"k37.glassNav"
+#define FBPKeyHideReelsTab @"k37.hideReelsTab"
+#define FBPKeyReelsHideSeekBar @"k37.noScrubber"
+#define K37KeyVideoHD @"k37.uploadVideoHD"
+#define K37KeyReelsControl @"k37.reels.controlCenter"
+#define K37KeyMuteCalls @"k37.muteCalls"
+#define K37KeyMarketGroups @"k37.marketGroups"
+#define K37KeyMarketPages @"k37.marketPages"
+#define K37KeyStorySeen @"k37.showSeen"

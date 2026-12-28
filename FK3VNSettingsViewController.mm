@@ -1,3 +1,22 @@
+#import "LEMOwnProfile.h"
+#import <CoreText/CoreText.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+extern "C" void FBPReloadFonts(void);
+extern "C" NSString *FBPUserFontsDirectoryPath(void);
+static void K37ResetUILanguage(void) {
+    NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    NSString *last=[d stringForKey:@"K37SelectedUILanguage"];
+    if (!last.length) return;
+    if ([[d arrayForKey:@"AppleLanguages"].firstObject isEqual:last]) {
+        NSArray *prior=[d arrayForKey:@"K37SavedUILanguages"];
+        if (prior.count) [d setObject:prior forKey:@"AppleLanguages"];
+        else [d removeObjectForKey:@"AppleLanguages"];
+    }
+    [d removeObjectForKey:@"K37SavedUILanguages"];
+    [d removeObjectForKey:@"K37SelectedUILanguage"];
+}
+#import "K37NotificationStatus.h"
+extern "C" void K37ForgetIcon(void);
 #import "K37HomeView.h"
 #import "FK3VNUpdates.h"
 #import "FK19Services.h"
@@ -18,6 +37,180 @@
 
 extern "C" NSArray<NSString *> *FBPRegisteredFontFamilies(void);
 
+// Keep the menu preference separate from the host application's language.
+static void K37SetAppLanguage(NSString *code) {
+    NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    if (!code.length) { K37ResetUILanguage(); return; }
+    if (![d objectForKey:@"K37SelectedUILanguage"]) {
+        NSArray *prior=[d persistentDomainForName:NSBundle.mainBundle.bundleIdentifier][@"AppleLanguages"];
+        [d setObject:prior ?: @[] forKey:@"K37SavedUILanguages"];
+    }
+    NSMutableOrderedSet *order=[NSMutableOrderedSet orderedSetWithObject:code];
+    [order addObjectsFromArray:[d arrayForKey:@"K37SavedUILanguages"] ?: @[]];
+    [order addObject:@"en"];
+    [d setObject:order.array forKey:@"AppleLanguages"];
+    [d setObject:code forKey:@"K37SelectedUILanguage"];
+}
+
+static UIFont *K37Font(CGFloat size, UIFontWeight weight) {
+    return [[UIFontMetrics defaultMetrics] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]];
+}
+
+// Keep the current choice beside the labels. Let long translations wrap on smaller screens.
+@interface K37ValueCell : UITableViewCell
+@property(nonatomic,strong) UIImageView *tile;
+@property(nonatomic,strong) UILabel *nameLabel, *hintLabel, *choice;
+@property(nonatomic,strong) UIStackView *details;
+@property(nonatomic,strong) NSLayoutConstraint *choiceLimit;
+@end
+@implementation K37ValueCell
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuse {
+    if (!(self=[super initWithStyle:style reuseIdentifier:reuse])) return nil;
+    _tile=[UIImageView new];
+    _tile.contentMode=UIViewContentModeScaleAspectFit;
+    _nameLabel=[UILabel new]; _hintLabel=[UILabel new]; _choice=[UILabel new];
+    for (UILabel *label in @[_nameLabel,_hintLabel,_choice]) {
+        label.numberOfLines=0;
+        label.adjustsFontForContentSizeCategory=YES;
+        label.font=K37Font(label==_hintLabel ? 12 : label==_choice ? 14 : 15,UIFontWeightRegular);
+        label.textColor=label==_nameLabel ? UIColor.labelColor : UIColor.secondaryLabelColor;
+    }
+    UIStackView *text=[[UIStackView alloc] initWithArrangedSubviews:@[_nameLabel,_hintLabel]];
+    text.axis=UILayoutConstraintAxisVertical;
+    text.spacing=3;
+    _details=[[UIStackView alloc] initWithArrangedSubviews:@[text,_choice]];
+    _details.alignment=UIStackViewAlignmentCenter;
+    [_choice setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
+    [_choice setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh+1 forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *line=[[UIStackView alloc] initWithArrangedSubviews:@[_tile,_details]];
+    line.alignment=UIStackViewAlignmentCenter;
+    line.spacing=11;
+    line.translatesAutoresizingMaskIntoConstraints=NO;
+    [self.contentView addSubview:line];
+    _choiceLimit=[_choice.widthAnchor constraintLessThanOrEqualToAnchor:_details.widthAnchor multiplier:.44];
+    [NSLayoutConstraint activateConstraints:@[
+        [_tile.widthAnchor constraintEqualToConstant:27], [_tile.heightAnchor constraintEqualToConstant:27],
+        [line.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:13],
+        [line.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-13],
+        [line.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:9],
+        [line.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-9]
+    ]];
+    self.separatorInset=UIEdgeInsetsMake(0,51,0,0);
+    self.isAccessibilityElement=YES;
+    self.accessibilityTraits=UIAccessibilityTraitButton;
+    return self;
+}
+- (void)configureKey:(NSString *)key value:(NSString *)value hint:(NSString *)hint width:(CGFloat)width {
+    NSString *title=FK3VNL(key);
+    self.tile.image=FK3VNMenuIcon(key);
+    self.nameLabel.text=title;
+    self.hintLabel.text=hint;
+    self.hintLabel.hidden=!hint.length;
+    self.choice.text=value;
+    CGFloat room=MAX(100,width-64);
+    BOOL stack=UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory) ||
+        [value sizeWithAttributes:@{NSFontAttributeName:self.choice.font}].width>room*.64;
+    self.choiceLimit.active=!stack;
+    self.details.axis=stack ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
+    self.details.alignment=stack ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
+    self.details.spacing=stack ? 3 : 9;
+    self.choice.textAlignment=stack ? NSTextAlignmentNatural :
+        (self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft ? NSTextAlignmentLeft : NSTextAlignmentRight);
+    self.accessibilityLabel=title;
+    self.accessibilityValue=value;
+    self.accessibilityHint=hint;
+    self.accessibilityIdentifier=[@"fk3vn." stringByAppendingString:key];
+}
+@end
+
+@interface K37LanguageController : UITableViewController
+@property(nonatomic,strong) UISegmentedControl *scope;
+@property(nonatomic,copy) NSArray<NSString *> *menuCodes, *appCodes;
+@property(nonatomic,copy) void (^menuChanged)(NSString *code);
+@end
+
+@implementation K37LanguageController
+static NSString *K37LanguageLabel(NSString *code) {
+    if (!code.length) return FK3VNL(@"fk_system");
+    NSLocale *locale=[NSLocale localeWithLocaleIdentifier:code];
+    NSString *name=[locale localizedStringForLocaleIdentifier:code];
+    return name.length ? name : FK3VNLanguageDisplayName(code);
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.scope=[[UISegmentedControl alloc] initWithItems:@[@"K37Face",@"Facebook"]];
+    self.scope.selectedSegmentIndex=0;
+    [self.scope addTarget:self action:@selector(changeScope) forControlEvents:UIControlEventValueChanged];
+    self.navigationItem.titleView=self.scope;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+        target:self action:@selector(closePicker)];
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=48;
+    self.menuCodes=[@[@""] arrayByAddingObjectsFromArray:FK3VNAvailableLanguageCodes()];
+    // Include downloaded/local app variants, even if missing from this build's initial list.
+    NSMutableOrderedSet<NSString *> *languages=[NSMutableOrderedSet orderedSetWithArray:
+        @[@"ar",@"bn",@"de",@"en",@"es",@"fr",@"hi",@"id",@"it",@"ja",@"ko",@"pl",@"pt-BR",
+          @"ru",@"th",@"tr",@"vi",@"zh-Hans",@"zh-Hant"]];
+    [languages addObjectsFromArray:FK3VNAvailableLanguageCodes()];
+    [languages addObjectsFromArray:NSBundle.mainBundle.localizations ?: @[]];
+    NSString *saved=[NSUserDefaults.standardUserDefaults stringForKey:@"K37SelectedUILanguage"];
+    if (saved.length) [languages addObject:saved];
+    [languages removeObject:@"Base"];
+    [languages removeObject:@""];
+    [languages sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        return [K37LanguageLabel(a) localizedCaseInsensitiveCompare:K37LanguageLabel(b)];
+    }];
+    self.appCodes=[@[@""] arrayByAddingObjectsFromArray:languages.array];
+    [self changeScope];
+}
+- (void)closePicker { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (NSArray<NSString *> *)codes { return self.scope.selectedSegmentIndex ? self.appCodes : self.menuCodes; }
+- (NSString *)chosen {
+    NSString *code=self.scope.selectedSegmentIndex
+        ? [NSUserDefaults.standardUserDefaults stringForKey:@"K37SelectedUILanguage"]
+        : FK3VNPrefs.shared.languageOverride;
+    return code.length && [self.codes containsObject:code] ? code : @"";
+}
+- (void)changeScope {
+    self.scope.accessibilityLabel=FK3VNL(@"fk_language");
+    self.navigationController.view.tintColor=K37Accent(self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark);
+    [self.tableView reloadData];
+    NSUInteger idx=[self.codes indexOfObject:self.chosen];
+    if (idx!=NSNotFound) [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:idx inSection:0]
+        atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+}
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.codes.count; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return self.scope.selectedSegmentIndex ? FK3VNL(@"k_fblang") : FK3VNL(@"fk_language");
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return self.scope.selectedSegmentIndex ? FK3VNL(@"k_fblang_desc") : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"language"] ?:
+        [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"language"];
+    NSString *code=self.codes[path.row];
+    BOOL chosen=[code isEqualToString:self.chosen];
+    cell.textLabel.text=K37LanguageLabel(code);
+    cell.textLabel.numberOfLines=0;
+    cell.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCallout];
+    cell.textLabel.adjustsFontForContentSizeCategory=YES;
+    cell.accessoryType=chosen ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.accessibilityTraits=UIAccessibilityTraitButton|(chosen ? UIAccessibilityTraitSelected : 0);
+    cell.accessibilityIdentifier=[@"k37.language." stringByAppendingString:code.length ? code : @"system"];
+    return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    NSString *code=self.codes[path.row];
+    if ([code isEqualToString:self.chosen]) return;
+    if (self.scope.selectedSegmentIndex) K37SetAppLanguage(code);
+    else if (self.menuChanged) self.menuChanged(code.length ? code : @"system");
+    self.scope.accessibilityLabel=FK3VNL(@"fk_language");
+    [tableView reloadData];
+}
+@end
+
 typedef void (^FK3VNToggleHandler)(BOOL value);
 
 @interface FK3VNSettingRow : NSObject
@@ -28,10 +221,12 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 @end
 @implementation FK3VNSettingRow @end
 
-@interface FK3VNSettingsViewController () <UIColorPickerViewControllerDelegate>
+@interface FK3VNSettingsViewController () <UIColorPickerViewControllerDelegate, UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSString *colorKey;
 @property (nonatomic) BOOL colorChanged;
 @property(nonatomic,strong) K37HomeView *home;
+@property(nonatomic,copy) NSDictionary<NSString *,NSString *> *notificationValues;
+@property(nonatomic) NSUInteger notificationGeneration;
 @property(nonatomic,copy) NSArray<NSDictionary *> *results;
 @property(nonatomic,strong) NSNumber *focusIndex;
 @property(nonatomic) BOOL searching;
@@ -40,7 +235,10 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 @property (nonatomic,copy) NSArray<FK3VNSettingRow *> *rows;
 @property (nonatomic,copy) NSDictionary<NSString *, NSArray<FK3VNSettingRow *> *> *rowsByGroup;
 @property (nonatomic,copy) NSArray<NSArray<NSString *> *> *menuGroups;
-@property (nonatomic,strong) UILabel *versionLabel;
+@property(nonatomic,copy) NSDictionary<NSString *,NSString *> *deviceValues;
+@property(nonatomic,copy) NSArray<NSNumber *> *starts;
+@property(nonatomic) BOOL revealAdvanced;
+@property(nonatomic,copy) NSArray<NSString *> *headings;
 @end
 
 @implementation FK3VNSettingsViewController
@@ -74,12 +272,18 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateDidChange:) name:FK3VNUpdateChanged object:nil];
 
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = self.selectedGroup ? 72 : 50;
+    self.tableView.estimatedRowHeight = self.selectedGroup ? 58 : 49;
     self.tableView.cellLayoutMarginsFollowReadableWidth = YES;
-    self.tableView.sectionHeaderTopPadding = 4;
+    self.tableView.sectionHeaderTopPadding = 0;
     self.navigationItem.backButtonDisplayMode = UINavigationItemBackButtonDisplayModeMinimal;
     if (self.selectedGroup) {
+        [self prepareSections];
         self.title = FK3VNL(self.selectedGroup);
+        self.navigationItem.titleView=[UIView new];
+        if ([self.selectedGroup isEqualToString:@"section_notifications"]) {
+            [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadPermissions:)
+                name:UIApplicationDidBecomeActiveNotification object:nil];
+        }
     } else {
         self.title = @"K37Face";
         [self buildSections];
@@ -99,28 +303,11 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 }
 - (void)languageTapped:(UIView *)sender {
     [self.home.search resignFirstResponder];
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:FK3VNL(@"fk_language")
-                                                                     message:nil
-                                                              preferredStyle:UIAlertControllerStyleActionSheet];
-    sheet.popoverPresentationController.sourceView=sender;
-    sheet.popoverPresentationController.sourceRect=sender.bounds;
-
-    [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"fk_system")
-                                               style:UIAlertActionStyleDefault
-                                             handler:^(UIAlertAction * _Nonnull action) {
-        [self selectLanguage:@"system"];
-    }]];
-
-    for (NSString *code in FK3VNAvailableLanguageCodes()) {
-        [sheet addAction:[UIAlertAction actionWithTitle:FK3VNLanguageDisplayName(code)
-                                                   style:UIAlertActionStyleDefault
-                                                 handler:^(UIAlertAction * _Nonnull action) {
-            [self selectLanguage:code];
-        }]];
-    }
-
-    [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:sheet animated:YES completion:nil];
+    K37LanguageController *page=[[K37LanguageController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    __weak FK3VNSettingsViewController *weakSelf=self;
+    page.menuChanged=^(NSString *code){ [weakSelf selectLanguage:code]; };
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:page];
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)selectLanguage:(NSString *)code {
@@ -163,23 +350,29 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         row(@"fk_manager", NO, nil, nil),
     ];
     NSArray *group_play = @[
-        toggle(@"n_bg", @"fk19.bg"),
         row(@"video_auto_advance", NO, ^{ return p.videoAutoAdvanceEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"videoAutoAdvanceEnabled"]; }),
         toggle(@"fk_lemspeed", FBPKeyLemKeepSpeed),
         toggle(@"fk_reelspip", FBPKeyReelsPiPEnabled),
         toggle(@"n_hdr", FBPKeyDisableHDR),
+        toggle(@"n_bg", @"fk19.bg"),
+        toggle(@"k_focus", FBPKeyAudioFocus),
+        toggle(@"k_control", K37KeyReelsControl),
         toggle(@"n_hd", FBPKeyLemPhotoHD),
+        toggle(@"k_video_hd", K37KeyVideoHD),
     ];
     NSArray *group_reels = @[
         toggle(@"fk_reelscinema", FBPKeyReelsCinema),
         toggle(@"fk_overlay", FBPKeyReelsHideOverlay),
+        toggle(@"k_hide_seek", FBPKeyReelsHideSeekBar),
         toggle(@"fk_noreelssearchbar", FBPKeyNoReelsSearchBar),
         toggle(@"fk_noreelsfollow", FBPKeyNoReelsFollow),
+        toggle(@"k_hide_reels", FBPKeyHideReelsTab),
         toggle(@"fk_noreelsrecommended", FBPKeyNoReelsRecommended),
         toggle(@"fk_noreelscards", FBPKeyNoReelsCards),
     ];
     NSArray *group_story = @[
         row(@"anonymous_stories", NO, ^{ return p.anonymousStoriesEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"anonymousStoriesEnabled"]; }),
+        toggle(@"k_mark", K37KeyStorySeen),
         toggle(@"fk_noautonext", FBPKeyNoAutoNext),
         toggle(@"fk_nomainstories", FBPKeyNoMainStories),
         toggle(@"fk_nostories", FBPKeyNoStories),
@@ -188,10 +381,10 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     NSArray *group_feed = @[
         row(@"block_ads", NO, ^{ return p.blockAdsEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"blockAdsEnabled"]; }),
         toggle(@"n_market", @"fk19.market"),
+        row(@"fk_lemwords", NO, nil, nil),
+        toggle(@"fk_noseenposts", FBPKeyNoSeenPosts),
         toggle(@"fk_noautorefresh", FBPKeyNoAutoRefresh),
         toggle(@"fk_keepfeedposition", FBPKeyKeepFeedPosition),
-        toggle(@"fk_noseenposts", FBPKeyNoSeenPosts),
-        row(@"fk_lemwords", NO, nil, nil),
     ];
     NSArray *group_hide = @[
         row(@"hide_pymk", NO, ^{ return p.hidePeopleYouMayKnowEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"hidePeopleYouMayKnowEnabled"]; }),
@@ -204,6 +397,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         toggle(@"fk_noailabels", FBPKeyNoAILabels),
         toggle(@"fk_hideupgrades", FBPKeyHideSidebarUpgrades),
         toggle(@"fk_hidemeta", FBPKeyHideSidebarAlsoFromMeta),
+        toggle(@"k_groups", K37KeyMarketGroups),
+        toggle(@"k_pages", K37KeyMarketPages),
     ];
     NSArray *group_comments = @[
         toggle(@"fk_allcomments", FBPKeyAllComments),
@@ -213,36 +408,37 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     NSArray *group_privacy = @[
         toggle(@"n_history", FBPKeyNoWatchHistory),
         toggle(@"n_metrics", FBPKeyNoTelemetry),
+        toggle(@"k_calls", K37KeyMuteCalls),
     ];
     NSArray *group_confirm = @[
         row(@"confirm_like", NO, ^{ return p.confirmLikeEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmLikeEnabled"]; }),
         row(@"confirm_comment", NO, ^{ return p.confirmCommentEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmCommentEnabled"]; }),
         row(@"confirm_share", NO, ^{ return p.confirmShareEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmShareEnabled"]; }),
-        row(@"confirm_follow", NO, ^{ return p.confirmFollowEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmFollowEnabled"]; }),
+        row(@"confirm_post", NO, ^{ return p.confirmPostEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmPostEnabled"]; }),
         row(@"confirm_friend_request", NO, ^{ return p.confirmFriendRequestEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmFriendRequestEnabled"]; }),
+        row(@"confirm_follow", NO, ^{ return p.confirmFollowEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmFollowEnabled"]; }),
         row(@"confirm_message", NO, ^{ return p.confirmMessageEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmMessageEnabled"]; }),
         row(@"confirm_report", NO, ^{ return p.confirmReportEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmReportEnabled"]; }),
-        row(@"confirm_post", NO, ^{ return p.confirmPostEnabled; }, ^(BOOL v){ [p setBool:v forKey:@"confirmPostEnabled"]; }),
     ];
     NSArray *group_profile = @[
-        row(@"fk_lemownname", NO, nil, nil),
-        row(@"n_frame", NO, nil, nil),
-        row(@"n_namefont", NO, nil, nil),
-        row(@"n_namemode", NO, nil, nil),
-        row(@"n_namehex", NO, nil, nil),
-        toggle(@"n_nameshine", FBPKeyLemNameShimmer),
+        toggle(@"fk_fakeverified", FBPKeyFakeVerifiedBadge),
         toggle(@"fk_fakefollowers", FBPKeyFakeFollowers),
         row(@"fk_fakefollowercount", NO, nil, nil),
         row(@"fk_fakefollowingcount", NO, nil, nil),
-    ];
-    NSArray *group_badge = @[
-        toggle(@"fk_fakeverified", FBPKeyFakeVerifiedBadge),
-        row(@"n_symbol", NO, nil, nil),
         row(@"fk_fakeverifiedcolor", NO, nil, nil),
         row(@"n_badgehex", NO, nil, nil),
-        row(@"n_tick", NO, nil, nil),
+        row(@"n_frame", NO, nil, nil),
+        row(@"k_title", NO, nil, nil),
+        row(@"n_namemode", NO, nil, nil),
+        row(@"n_namehex", NO, nil, nil),
+        row(@"n_namefont", NO, nil, nil),
+        toggle(@"n_nameshine", FBPKeyLemNameShimmer),
+        toggle(@"k_advanced", @"k37.profileAdvanced"),
+        row(@"fk_lemownname", NO, nil, nil),
         row(@"n_size", NO, nil, nil),
         row(@"n_lift", NO, nil, nil),
+        row(@"n_tick", NO, nil, nil),
+        row(@"n_symbol", NO, nil, nil),
     ];
     NSArray *group_logo = @[
         row(@"n_logotext", NO, nil, nil),
@@ -253,12 +449,14 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     ];
     NSArray *group_type = @[
         row(@"n_font", NO, nil, nil),
+        row(@"k_fonts", NO, nil, nil),
         row(@"n_scale", NO, nil, nil),
         row(@"n_textmode", NO, nil, nil),
         row(@"n_texthex", NO, nil, nil),
     ];
     NSArray *group_glass = @[
         toggle(@"n_tabs", FBPKeyGlassTabBar),
+        toggle(@"k_nav", FBPKeyGlassNavBar),
         toggle(@"n_buttons", FBPKeyLemGlassButtons),
         toggle(@"n_composer", FBPKeyLemGlassComposer),
         toggle(@"n_glassreels", FBPKeyLemGlassReels),
@@ -266,20 +464,31 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     ];
     NSArray *group_app = @[
         row(@"fk_appicon", NO, nil, nil),
+        toggle(@"k_globaltheme", @"k37.globalTheme"),
+        toggle(@"k_theme_buttons", FBPKeyLemSeasonButtons),
         toggle(@"fk_oled", FBPKeyOLED),
         toggle(@"fk_dividers", FBPKeyOLEDDividers),
         toggle(@"n_links", @"fk19.links"),
+        toggle(@"k_browser", FBPKeyLinksInSafari),
         toggle(@"n_notice", FBPKeyHideAppNotice),
+        toggle(@"k_os", FBPKeyHideOSNotice),
     ];
     NSArray *group_notifications = @[
         toggle(@"n_newest", FBPKeyNotifNewestFirst),
         toggle(@"n_flat", FBPKeyNotifFlatList),
+        row(@"k_permission", NO, nil, nil),
+        row(@"k_delivery", NO, nil, nil),
+        row(@"k_push", NO, nil, nil),
+        row(@"k_notify_export", NO, nil, nil),
     ];
     NSArray *group_manage = @[
         row(@"fk_clearcache", NO, nil, nil),
         row(@"n_schedule", NO, nil, nil),
         toggle(@"k_notify", FBPKeyNotifyUpdates),
         row(@"n_check", NO, nil, nil),
+        toggle(@"k_logs", FBPKeyLogsKeep),
+        row(@"k_log_export", NO, nil, nil),
+        row(@"k_log_clear", NO, nil, nil),
         row(@"n_report", NO, nil, nil),
         row(@"n_reset", NO, nil, nil),
     ];
@@ -294,7 +503,6 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         @"section_privacy": group_privacy,
         @"section_confirm": group_confirm,
         @"section_profile": group_profile,
-        @"section_badge": group_badge,
         @"section_logo": group_logo,
         @"section_type": group_type,
         @"section_glass": group_glass,
@@ -305,68 +513,124 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     self.menuGroups = @[
         @[@"section_download", @"section_play", @"section_reels", @"section_story"],
         @[@"section_feed", @"section_hide", @"section_comments", @"section_privacy", @"section_confirm"],
-        @[@"section_profile", @"section_badge", @"section_logo", @"section_type", @"section_glass"],
-        @[@"section_app", @"section_notifications", @"section_manage"],
-        @[@"fk_about", @"fk_quit"]
+        @[@"section_profile", @"section_logo", @"section_type", @"section_glass",
+          @"section_app", @"section_notifications", @"section_manage"],
+        @[@"k_telegram", @"fk_about"],
+        @[@"k_version", @"k_facebook", @"k_ios", @"k_device"],
+        @[@"fk_quit"]
     ];
 }
 
+// Keep search results and switch tags in flat model order. Only UIKit sees sections.
+- (void)prepareSections {
+    NSDictionary<NSString *,NSString *> *anchors=@{
+        @"download_video":@"h_sources",
+        @"fk_downloadquality":@"h_files",
+        @"video_auto_advance":@"h_playback",
+        @"n_bg":@"h_audio",
+        @"n_hd":@"h_upload",
+        @"fk_reelscinema":@"h_player",
+        @"k_hide_reels":@"h_discovery",
+        @"anonymous_stories":@"h_viewing",
+        @"fk_nomainstories":@"h_discovery",
+        @"block_ads":@"h_filters",
+        @"fk_noautorefresh":@"h_reading",
+        @"hide_pymk":@"h_suggestions",
+        @"fk_nosurveys":@"h_extras",
+        @"fk_hideupgrades":@"h_sidebar",
+        @"k_groups":@"h_market",
+        @"confirm_like":@"h_posts",
+        @"confirm_friend_request":@"h_people",
+        @"fk_fakeverified":@"h_badge",
+        @"fk_fakeverifiedcolor":@"h_identity",
+        @"n_namemode":@"h_name",
+        @"k_advanced":@"h_advanced",
+        @"n_logotext":@"h_wordmark",
+        @"n_logomode":@"h_effects",
+        @"n_font":@"h_fonts",
+        @"n_textmode":@"h_textcolor",
+        @"n_tabs":@"h_nav",
+        @"n_buttons":@"h_controls",
+        @"fk_appicon":@"h_appearance",
+        @"n_links":@"h_links",
+        @"n_notice":@"h_reminders",
+        @"n_newest":@"h_sorting",
+        @"k_permission":@"h_permission",
+        @"fk_clearcache":@"h_storage",
+        @"k_notify":@"h_updates",
+        @"k_logs":@"h_logs",
+        @"n_reset":@"h_reset",
+    };
+    NSMutableArray *offsets=[NSMutableArray array], *titles=[NSMutableArray array];
+    NSUInteger limit=self.rows.count;
+    if ([self.selectedGroup isEqualToString:@"section_profile"]) {
+        NSUInteger advanced=[self.rows indexOfObjectPassingTest:^BOOL(FK3VNSettingRow *row, NSUInteger i, BOOL *stop){
+            return [row.titleKey isEqualToString:@"k_advanced"];
+        }];
+        if (advanced!=NSNotFound) {
+            if (self.focusIndex && self.focusIndex.unsignedIntegerValue>advanced) self.revealAdvanced=YES;
+            if (!self.revealAdvanced && !FBPEnabled(@"k37.profileAdvanced")) limit=advanced+1;
+        }
+    }
+    for (NSUInteger i=0;i<limit;i++) {
+        NSString *heading=anchors[self.rows[i].titleKey];
+        if (i && !heading) continue;
+        [offsets addObject:@(i)];
+        [titles addObject:heading ?: @""];
+    }
+    [offsets addObject:@(limit)];
+    self.starts=offsets;
+    self.headings=titles;
+}
+- (NSInteger)flatIndex:(NSIndexPath *)path {
+    return self.starts[path.section].integerValue+path.row;
+}
+- (NSIndexPath *)pathForIndex:(NSInteger)index {
+    for (NSUInteger s=0;s<self.headings.count;s++) {
+        if (index<self.starts[s+1].integerValue)
+            return [NSIndexPath indexPathForRow:index-self.starts[s].integerValue inSection:s];
+    }
+    return nil;
+}
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.selectedGroup || self.searching ? 1 : self.menuGroups.count;
+    return self.searching ? 1 : self.selectedGroup ? self.headings.count : self.menuGroups.count;
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.searching ? self.results.count : self.selectedGroup ? self.rows.count : self.menuGroups[section].count;
+    if (self.searching) return self.results.count;
+    if (self.selectedGroup) return self.starts[section+1].integerValue-self.starts[section].integerValue;
+    return self.menuGroups[section].count;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (self.selectedGroup) return nil;
+    if (self.selectedGroup) return self.headings[section].length ? FK3VNL(self.headings[section]) : nil;
     if (self.searching) return self.results.count ? [NSString stringWithFormat:@"%@  ·  %lu",FK3VNL(@"k_results"),(unsigned long)self.results.count] : FK3VNL(@"k_empty");
-    NSArray *headers = @[@"fk_media", @"fk_content", @"fk_personal", @"n_utilities"];
+    NSArray *headers = @[@"fk_media", @"fk_content", @"fk_personal"];
     return section < (NSInteger)headers.count ? FK3VNL(headers[section]) : nil;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (self.searching && !self.results.count) return FK3VNL(@"k_hint");
-    if (!self.selectedGroup) return nil;
+    if (section==0 && [self.selectedGroup isEqualToString:@"section_profile"]) return FK3VNL(@"fk_profile_note");
+    if (!self.selectedGroup || section+1!=(NSInteger)self.headings.count) return nil;
     if ([self.selectedGroup isEqualToString:@"section_confirm"]) return FK3VNL(@"confirm_note");
     if ([self.selectedGroup isEqualToString:@"section_glass"]) return FK3VNL(@"n_glass_note");
     if ([self.selectedGroup isEqualToString:@"section_manage"]) return FK3VNL(@"n_manage_note");
     if ([self.selectedGroup isEqualToString:@"section_type"]) return FK3VNL(@"n_type_note");
-    if ([self.selectedGroup isEqualToString:@"section_profile"] || [self.selectedGroup isEqualToString:@"section_badge"]) return FK3VNL(@"fk_profile_note");
+
     for (FK3VNSettingRow *r in self.rows) {
         if (r.notWiredYet) return FK3VNL(@"footer_not_wired_hint");
     }
     return nil;
 }
 
-- (void)refreshVersionFooter {
-    if (self.selectedGroup) return;
-    if (self.searching) {
-        if (self.tableView.tableFooterView) self.tableView.tableFooterView=nil;
-        return;
-    }
-    UILabel *footer = self.versionLabel;
-    if (!footer) {
-        footer = [[UILabel alloc] initWithFrame:CGRectZero];
-        footer.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        footer.adjustsFontForContentSizeCategory = YES;
-        footer.textColor = UIColor.secondaryLabelColor;
-        footer.textAlignment = NSTextAlignmentCenter;
-        footer.numberOfLines = 0;
-        footer.accessibilityIdentifier = @"fk3vn.version";
-        self.versionLabel = footer;
-    }
-    if (!footer.text.length) footer.text = FK3VNVersionFooter();
-    CGFloat width = CGRectGetWidth(self.tableView.bounds);
-    CGFloat height = ceil([footer sizeThatFits:CGSizeMake(MAX(1, width-48), CGFLOAT_MAX)].height)+36;
-    if (self.tableView.tableFooterView != footer ||
-        fabs(CGRectGetHeight(footer.bounds)-height) > 0.5 || fabs(CGRectGetWidth(footer.bounds)-width) > 0.5) {
-        footer.frame = CGRectMake(0,0,width,height);
-        self.tableView.tableFooterView = footer;
-    }
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return [self tableView:tableView titleForHeaderInSection:section].length ? UITableViewAutomaticDimension : 5;
+}
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return [self tableView:tableView titleForFooterInSection:section].length ? UITableViewAutomaticDimension : 6;
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self refreshVersionFooter];
+    if (self.selectedGroup) K37ShowSectionHeader(self.tableView,FK3VNL(self.selectedGroup),self.selectedGroup);
     [self layoutSummary];
 }
 
@@ -397,31 +661,117 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         [self.tableView reloadData];
     }
 }
+- (void)reloadPermissions:(NSNotification *)sender {
+    if (sender && !self.viewIfLoaded.window) return;
+    NSUInteger generation=++self.notificationGeneration;
+    __weak FK3VNSettingsViewController *weakSelf=self;
+    K37ReadNotificationStatus(^(NSDictionary<NSString *,NSString *> *values){
+        FK3VNSettingsViewController *vc=weakSelf;
+        if (!vc || vc.notificationGeneration!=generation) return;
+        vc.notificationValues=values;
+        [vc.tableView reloadData];
+    });
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    if ([self.selectedGroup isEqualToString:@"section_notifications"]) [self reloadPermissions:nil];
     [self.navigationController setNavigationBarHidden:!self.selectedGroup animated:animated];
     [self applyAppearance];
-    self.versionLabel.text = FK3VNVersionFooter();
+    if (!self.selectedGroup) self.deviceValues=K37DeviceValues();
     [self.tableView reloadData];
+}
+
+- (UITableViewCell *)informationCell:(UITableView *)tableView key:(NSString *)key {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"device"] ?:
+        [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"device"];
+    BOOL night=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    NSString *label=FK3VNL(key);
+    if ([key isEqualToString:@"k_ios"] && UIDevice.currentDevice.userInterfaceIdiom==UIUserInterfaceIdiomPad)
+        label=[label stringByReplacingOccurrencesOfString:@"iOS" withString:@"iPadOS"];
+    NSString *value=self.deviceValues[key];
+    UIFont *left=K37Font(14,UIFontWeightRegular), *right=K37Font(14,UIFontWeightRegular);
+    CGFloat available=CGRectGetWidth(tableView.bounds)-2*tableView.layoutMargins.left-78;
+    BOOL stack=[label sizeWithAttributes:@{NSFontAttributeName:left}].width+
+        [value sizeWithAttributes:@{NSFontAttributeName:right}].width>available ||
+        UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    UIListContentConfiguration *item=stack ? [UIListContentConfiguration subtitleCellConfiguration]
+                                           : [UIListContentConfiguration valueCellConfiguration];
+    item.text=label;
+    item.secondaryText=value;
+    item.textProperties.font=left;
+    item.secondaryTextProperties.font=right;
+    item.secondaryTextProperties.color=UIColor.secondaryLabelColor;
+    item.textProperties.numberOfLines=0;
+    item.secondaryTextProperties.numberOfLines=0;
+    item.image=FK3VNMenuIcon(key);
+    item.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(9,13,9,13);
+    item.imageToTextPadding=11;
+    cell.contentConfiguration=item;
+    cell.backgroundColor=K37Panel(night);
+    cell.separatorInset=UIEdgeInsetsMake(0,51,0,0);
+    cell.selectionStyle=UITableViewCellSelectionStyleNone;
+    cell.accessibilityIdentifier=[@"fk3vn." stringByAppendingString:key];
+    cell.accessibilityLabel=label;
+    cell.accessibilityValue=value;
+    return cell;
+}
+- (UITableViewCell *)restoreCell:(UITableView *)tableView {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"restoreAll"] ?:
+        [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"restoreAll"];
+    UIColor *color=UIColor.systemRedColor;
+    UIListContentConfiguration *item=[UIListContentConfiguration cellConfiguration];
+    item.text=FK3VNL(@"n_reset");
+    item.textProperties.color=color;
+    item.textProperties.font=K37Font(15,UIFontWeightRegular);
+    item.textProperties.alignment=UIListContentTextAlignmentCenter;
+    item.textProperties.numberOfLines=0;
+    item.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(14,16,14,16);
+    cell.contentConfiguration=item;
+    cell.backgroundColor=[color colorWithAlphaComponent:.095];
+    cell.accessibilityIdentifier=@"fk3vn.n_reset";
+    cell.accessibilityHint=FK3VNLDesc(@"n_reset");
+    cell.accessibilityTraits=UIAccessibilityTraitButton;
+    return cell;
+}
+- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)path {
+    if (!self.selectedGroup && !self.searching && self.deviceValues[self.menuGroups[path.section][path.row]]) return nil;
+    return path;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     BOOL top = self.selectedGroup == nil;
-    FK3VNSettingRow *row = top ? nil : self.rows[indexPath.row];
+    FK3VNSettingRow *row = top ? nil : self.rows[[self flatIndex:indexPath]];
     NSDictionary *hit=self.searching ? self.results[indexPath.row] : nil;
     NSString *key = hit ? hit[@"key"] : top ? self.menuGroups[indexPath.section][indexPath.row] : row.titleKey;
+    if (top && self.deviceValues[key]) return [self informationCell:tableView key:key];
+    if (!top && [key isEqualToString:@"n_reset"]) return [self restoreCell:tableView];
+    if (!top && !row.getter) {
+        NSString *value=[self actionDetail:key];
+        if (value.length) {
+            K37ValueCell *choice=[tableView dequeueReusableCellWithIdentifier:@"value"] ?:
+                [[K37ValueCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"value"];
+            BOOL plain=[@[@"fk_fakefollowercount",@"fk_fakefollowingcount",@"fk_fakeverifiedcolor",
+                @"k_title",@"n_namefont",@"n_logofont",@"n_logomode"] containsObject:key];
+            CGFloat width=CGRectGetWidth(tableView.bounds)-2*tableView.layoutMargins.left;
+            [choice configureKey:key value:value hint:plain ? nil : FK3VNLDesc(key) width:width];
+            choice.backgroundColor=K37Panel(self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark);
+            return choice;
+        }
+    }
     NSString *reuse = top ? @"category" : @"option";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuse];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:reuse];
-        cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        cell.textLabel.font = K37Font(15,UIFontWeightRegular);
         cell.textLabel.adjustsFontForContentSizeCategory = YES;
         cell.textLabel.numberOfLines = 0;
-        cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        cell.detailTextLabel.font = K37Font(12,UIFontWeightRegular);
         cell.detailTextLabel.adjustsFontForContentSizeCategory = YES;
         cell.detailTextLabel.numberOfLines = 0;
         cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
-        cell.separatorInset = UIEdgeInsetsMake(0,62,0,0);
+        cell.separatorInset = UIEdgeInsetsMake(0,51,0,0);
+        cell.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(7,12,7,12);
     }
     NSString *title = FK3VNL(key);
     BOOL quit = [key isEqualToString:@"fk_quit"];
@@ -438,33 +788,27 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     NSString *description = FK3VNLDesc(key);
     if (top) {
-        cell.textLabel.font=[[UIFontMetrics defaultMetrics] scaledFontForFont:[UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold]];
-        cell.detailTextLabel.text = hit ? [NSString stringWithFormat:@"%@  ·  %@",FK3VNL(hit[@"group"]),description] : description;
+        cell.textLabel.font=K37Font(14.5,UIFontWeightRegular);
+        cell.detailTextLabel.text = hit && hit[@"index"] ? [NSString stringWithFormat:@"%@  ·  %@",FK3VNL(hit[@"group"]),description] : description;
         if ([key isEqualToString:@"section_manage"] && FK3VNHasUpdate()) [self showUpdateDot:cell];
         return cell;
     }
     if (!row.getter) {
-        NSString *value = [self actionDetail:key];
-        if (value.length) {
-            NSMutableAttributedString *note=[[NSMutableAttributedString alloc] initWithString:description ?: @""];
-            [note appendAttributedString:[[NSAttributedString alloc] initWithString:[@"\n" stringByAppendingString:value]
-                attributes:@{NSForegroundColorAttributeName:UIColor.labelColor,
-                    NSFontAttributeName:[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote]}]];
-            cell.detailTextLabel.attributedText=note;
-        } else cell.detailTextLabel.text=description;
+        cell.detailTextLabel.text=description;
         if ([key isEqualToString:@"n_check"] && FK3VNHasUpdate()) [self showUpdateDot:cell];
-        [self decorateAction:cell key:key];
         return cell;
     }
     cell.detailTextLabel.text = description;
     cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     UISwitch *sw = [UISwitch new];
-    sw.tag = indexPath.row;
+    sw.tag = [self flatIndex:indexPath];
+    if (FBPEnabled(FBPKeyLemSeasonButtons)) sw.onTintColor=K37Accent(NO);
     sw.accessibilityLabel = title;
     sw.accessibilityHint = description;
     sw.accessibilityIdentifier = [@"fk3vn.toggle." stringByAppendingString:key];
     sw.on = row.getter();
+    if ([key isEqualToString:@"k_advanced"] && self.revealAdvanced) sw.on=YES;
     sw.enabled = ![key isEqualToString:@"fk_dividers"] || FBPEnabled(FBPKeyOLED);
     if (row.notWiredYet) {
         cell.detailTextLabel.text = FK3VNL(@"fk_not_ready");
@@ -480,15 +824,23 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     UITableViewHeaderFooterView *heading=(UITableViewHeaderFooterView *)view;
     heading.textLabel.text=[self tableView:tableView titleForHeaderInSection:section];
     heading.textLabel.textColor=UIColor.labelColor;
-    heading.textLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    heading.textLabel.font=K37Font(14,UIFontWeightBold);
 }
 - (void)switchChanged:(UISwitch *)sender {
     if (sender.tag < 0 || (NSUInteger)sender.tag >= self.rows.count) return;
     FK3VNSettingRow *row = self.rows[sender.tag];
     if (!row.setter || row.notWiredYet) return;
+    FK19RecordEvent("display");
     row.setter(sender.isOn);
+    if ([row.titleKey isEqualToString:@"k_advanced"]) {
+        self.revealAdvanced=NO;
+        [self prepareSections];
+        [self.tableView reloadData];
+    }
     [FBPPrefs.shared commit];
-    if ([row.titleKey isEqualToString:@"fk_oled"]) {
+    if ([row.titleKey isEqualToString:@"k_calls"] || [row.titleKey isEqualToString:@"k_nav"]) [self message:FK3VNL(@"k_restart")];
+    if ([row.titleKey isEqualToString:@"k_logs"] && sender.isOn) FK19RecordEvent("display");
+    if ([row.titleKey isEqualToString:@"fk_oled"] || [row.titleKey isEqualToString:@"k_theme_buttons"] || [row.titleKey isEqualToString:@"k_globaltheme"]) {
         [self applyAppearance];
         [self.tableView reloadData];
     }
@@ -511,6 +863,13 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 }
 - (void)openMenuItem:(NSString *)key focus:(NSNumber *)index {
     if ([key isEqualToString:@"fk_quit"]) { [self askToQuit]; return; }
+    if ([key isEqualToString:@"k_telegram"]) {
+        NSURL *group=[NSURL URLWithString:@"https://t.me/jtisvietnamrepo"];
+        [UIApplication.sharedApplication openURL:group options:@{} completionHandler:^(BOOL opened) {
+            if (!opened) [self message:group.absoluteString];
+        }];
+        return;
+    }
     if ([key isEqualToString:@"fk_about"]) {
         FK3VNAboutViewController *about = [[FK3VNAboutViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         [self.navigationController pushViewController:about animated:YES];
@@ -533,6 +892,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 }
 
 - (NSString *)actionDetail:(NSString *)key {
+    if ([key isEqualToString:@"k_permission"] || [key isEqualToString:@"k_delivery"] || [key isEqualToString:@"k_push"])
+        return self.notificationValues[key] ?: FK3VNL(@"n_checking");
     if (FK3VNChecking() && [key isEqualToString:@"n_check"]) return FK3VNL(@"n_checking");
     NSString *value = [self preferenceValue:key];
     if (value) return [self labelForChoice:value key:key];
@@ -540,7 +901,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     if (setting) {
         NSString *text = [FBPPrefs.shared stringForKey:setting];
         if (text.length) return text;
-        return FK3VNL([setting isEqualToString:FBPKeyLemOwnName] ? @"fk_auto" : @"fk_real");
+        if ([setting isEqualToString:FBPKeyLemOwnName]) return LEMOwnName() ?: FK3VNL(@"fk_auto");
+        return FK3VNL(@"fk_real");
     }
     if ([key isEqualToString:@"fk_downloadquality"]) {
         NSString *choice = FBPEnabled(FBPKeyDownloadQualityPicker) ? @"ask" :
@@ -551,26 +913,64 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     return nil;
 }
 
-- (void)editValue:(NSString *)setting title:(NSString *)title {
-    BOOL name = [setting isEqualToString:FBPKeyLemOwnName];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
-        message:FK3VNL(name ? @"fk_own_hint" : @"fk_count_hint") preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.text = [FBPPrefs.shared stringForKey:setting];
-        field.placeholder = FK3VNL(name ? @"fk_auto" : @"fk_real");
-        field.clearButtonMode = UITextFieldViewModeWhileEditing;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
+- (void)editInput:(NSString *)key {
+    NSString *setting=[self editKey:key] ?: [self extraPreference:key];
+    if (!setting) return;
+    BOOL count=[key isEqualToString:@"fk_fakefollowercount"] || [key isEqualToString:@"fk_fakefollowingcount"];
+    BOOL numeric=[self numericPreference:key];
+    BOOL symbol=[key isEqualToString:@"n_symbol"];
+    BOOL name=[key isEqualToString:@"fk_lemownname"];
+    NSString *hint=count ? nil : FK3VNLDesc(key);
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:FK3VNL(key) message:hint
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.text=numeric ? [self preferenceValue:key] : [FBPPrefs.shared stringForKey:setting];
+        field.placeholder=count ? nil : name ? FK3VNL(@"fk_auto") : symbol ? @"checkmark.seal.fill" :
+            numeric ? @"0" : [key isEqualToString:@"n_logotext"] ? @"Facebook" : FK3VNL(@"n_default");
+        field.clearButtonMode=UITextFieldViewModeWhileEditing;
+        field.autocorrectionType=UITextAutocorrectionTypeNo;
+        if (symbol) field.autocapitalizationType=UITextAutocapitalizationTypeNone;
+        if (numeric) field.keyboardType=UIKeyboardTypeNumbersAndPunctuation;
     }];
+    __weak UIAlertController *weakAlert=alert;
+    UIAlertAction *save=[UIAlertAction actionWithTitle:FK3VNL(@"fk_save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        NSString *value=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+        if (!value.length && (numeric || symbol)) { [self restoreItem:key]; return; }
+        NSUInteger limit=name ? 100 : count ? 24 : symbol ? 100 : 32;
+        if (value.length>limit)
+            value=[value substringWithRange:[value rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,limit)]];
+        if ([self extraPreference:key]) [self applyExtra:key value:value];
+        else {
+            [FBPPrefs.shared setString:value forKey:setting];
+            [FBPPrefs.shared commit];
+            [self.tableView reloadData];
+        }
+    }];
+    // Disable saving invalid offsets and unknown symbols without closing the editor.
+    if (numeric || symbol) {
+        BOOL size=[key isEqualToString:@"n_size"];
+        void (^validate)(UITextField *)=^(UITextField *field){
+            NSString *s=[field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (!s.length) { save.enabled=YES; return; }
+            if (numeric) {
+                NSInteger n=0;
+                NSScanner *parser=[NSScanner scannerWithString:s];
+                save.enabled=[parser scanInteger:&n] && parser.isAtEnd && n>=(size?-4:-2) && n<=(size?6:10);
+            } else {
+                BOOL one=NSEqualRanges([s rangeOfComposedCharacterSequenceAtIndex:0],NSMakeRange(0,s.length));
+                BOOL emoji=one && ([s characterAtIndex:0]>=0x2000 || [s containsString:@"\uFE0F"]);
+                save.enabled=s.length<=100 && (emoji || [UIImage systemImageNamed:s]!=nil);
+            }
+        };
+        validate(alert.textFields.firstObject);
+        [alert.textFields.firstObject addAction:[UIAction actionWithHandler:^(UIAction *action){
+            validate((UITextField *)action.sender);
+        }] forControlEvents:UIControlEventEditingChanged];
+    }
+    [alert addAction:save];
+    [self addRestoreTo:alert key:key];
     [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"fk_save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSString *value = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
-        NSUInteger limit = name ? 100 : 24;
-        if (value.length > limit) value = [value substringWithRange:[value rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, limit)]];
-        [FBPPrefs.shared setString:value forKey:setting];
-        [FBPPrefs.shared commit];
-        [self.tableView reloadData];
-    }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -606,12 +1006,12 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         } else [self openMenuItem:self.menuGroups[indexPath.section][indexPath.row] focus:nil];
         return;
     }
-    FK3VNSettingRow *row = self.rows[indexPath.row];
+    FK3VNSettingRow *row = self.rows[[self flatIndex:indexPath]];
     if (row.getter) return;
     NSString *key = row.titleKey;
     if ([self handleExtra:key cell:[tableView cellForRowAtIndexPath:indexPath]]) return;
     NSString *setting = [self editKey:key];
-    if (setting) [self editValue:setting title:FK3VNL(key)];
+    if (setting) [self editInput:key];
     else if ([key isEqualToString:@"fk_downloadquality"]) [self chooseQuality:[tableView cellForRowAtIndexPath:indexPath]];
     else if ([key isEqualToString:@"fk_manager"]) [self.navigationController pushViewController:[FBPDownloadManagerController new] animated:YES];
     else if ([key isEqualToString:@"fk_appicon"]) [self.navigationController pushViewController:[FBPAppIconController new] animated:YES];
@@ -634,13 +1034,9 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
             [self.tableView reloadData];
         }]];
     }
+    [self addRestoreTo:sheet key:@"fk_downloadquality"];
     [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
-}
-- (FK3VNSettingRow *)rowForQuickKey:(NSString *)key {
-    for (NSArray *items in self.rowsByGroup.allValues)
-        for (FK3VNSettingRow *row in items) if ([row.titleKey isEqualToString:key]) return row;
-    return nil;
 }
 - (void)installHome {
     K37HomeView *home=[[K37HomeView alloc] initWithFrame:CGRectMake(0,0,self.tableView.bounds.size.width,500)];
@@ -655,19 +1051,6 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         [page layoutSummary];
         [page.tableView reloadData];
     };
-    home.quickValue=^BOOL(NSString *key){
-        FK3VNSettingRow *row=[weakSelf rowForQuickKey:key];
-        return row.getter ? row.getter() : NO;
-    };
-    home.quickAction=^(NSString *key, BOOL value){
-        FK3VNSettingsViewController *page=weakSelf;
-        FK3VNSettingRow *row=[page rowForQuickKey:key];
-        if (!row.setter || row.notWiredYet) return;
-        row.setter(value);
-        [FBPPrefs.shared commit];
-        if ([key isEqualToString:@"fk_oled"]) [page applyAppearance];
-        [page.tableView reloadData];
-    };
     self.tableView.tableHeaderView=home;
     self.tableView.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;
     [self refreshSummary];
@@ -680,7 +1063,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     if (!self.home || self.selectedGroup) return;
     CGFloat width=CGRectGetWidth(self.tableView.bounds);
     if (width<200) return;
-    CGFloat height=[self.home arrange:width margin:MAX(18,self.tableView.layoutMargins.left) collapsed:self.searching];
+    CGFloat height=[self.home arrange:width margin:MAX(15,self.tableView.layoutMargins.left) collapsed:self.searching];
     if (height<1) return;
     if (fabs(self.home.frame.size.height-height)>.5 || fabs(self.home.frame.size.width-width)>.5) {
         BOOL focused=self.home.search.isFirstResponder;
@@ -697,6 +1080,12 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         NSArray *terms=[query componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         for (NSArray *section in self.menuGroups) {
             for (NSString *group in section) {
+                if ([group isEqualToString:@"k_telegram"]) {
+                    NSString *hay=K37Fold([NSString stringWithFormat:@"%@ %@",FK3VNL(group),FK3VNLDesc(group)]);
+                    BOOL matches=YES;
+                    for (NSString *term in terms) if (term.length && ![hay containsString:term]) { matches=NO; break; }
+                    if (matches) [hits addObject:@{@"group":group,@"key":group}];
+                }
                 NSArray *rows=self.rowsByGroup[group];
                 for (NSUInteger i=0;i<rows.count;i++) {
                     FK3VNSettingRow *row=rows[i];
@@ -709,7 +1098,6 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
         }
     }
     self.results=hits;
-    [self refreshVersionFooter];
     [self layoutSummary];
     [self.tableView reloadData];
     [self.tableView setContentOffset:CGPointMake(0,-self.tableView.adjustedContentInset.top) animated:NO];
@@ -717,7 +1105,8 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if (!self.focusIndex || self.focusIndex.unsignedIntegerValue>=self.rows.count) return;
-    NSIndexPath *index=[NSIndexPath indexPathForRow:self.focusIndex.integerValue inSection:0];
+    NSIndexPath *index=[self pathForIndex:self.focusIndex.integerValue];
+    if (!index) return;
     self.focusIndex=nil;
     [self.tableView layoutIfNeeded];
     [self.tableView scrollToRowAtIndexPath:index atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
@@ -735,6 +1124,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 
 - (NSString *)extraPreference:(NSString *)key {
     return @{
+        @"k_title":FBPKeyLemTitle,
         @"n_schedule":@"fk19.schedule",
         @"n_frame":FBPKeyLemFrame, @"n_namefont":FBPKeyLemNameFont,
         @"n_namemode":FBPKeyLemNameColorMode, @"n_namehex":FBPKeyLemNameCustomColor,
@@ -754,16 +1144,14 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
 - (NSArray<NSString *> *)choicesFor:(NSString *)key {
     if ([key isEqualToString:@"n_frame"]) {
         NSMutableArray *styles = [LEMFrameStyles() mutableCopy];
-        [styles removeObject:@"season"];
+
         return styles;
     }
     if ([key isEqualToString:@"n_schedule"]) return @[@"off",@"launch",@"12",@"24"];
     if ([key isEqualToString:@"fk_fakeverifiedcolor"]) return @[@"blue",@"gold",@"pink",@"rainbow",@"custom"];
-    if ([key isEqualToString:@"n_symbol"]) return @[@"checkmark.seal.fill",@"star.fill",@"crown.fill",@"heart.fill",@"bolt.fill",@"diamond.fill"];
-    if ([self numericPreference:key]) return @[@"-4",@"-2",@"0",@"2",@"4"];
     if ([key isEqualToString:@"n_scale"]) return @[@"1.0",@"1.05",@"1.1",@"1.15",@"1.2",@"1.25",@"1.3",@"1.5"];
     if ([key hasSuffix:@"font"]) return [@[@""] arrayByAddingObjectsFromArray:FBPRegisteredFontFamilies() ?: @[]];
-    if ([key hasSuffix:@"mode"]) return @[@"default",@"aurora",@"rainbow",@"gold",@"fire",@"ice",@"candy",@"neon",@"tet",@"sea",@"custom"];
+    if ([key hasSuffix:@"mode"]) return @[@"default",@"theme",@"aurora",@"rainbow",@"gold",@"fire",@"ice",@"candy",@"neon",@"tet",@"sea",@"custom"];
     return nil;
 }
 - (NSString *)preferenceValue:(NSString *)key {
@@ -775,9 +1163,9 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     return [self choicesFor:key].firstObject ?: @"";
 }
 - (NSString *)labelForChoice:(NSString *)value key:(NSString *)key {
-    if (!value.length) return FK3VNL(@"n_default");
+    if (!value.length) return FK3VNL([key isEqualToString:@"k_title"] ? @"k_unset" : @"n_default");
+    if ([key isEqualToString:@"k_title"] || [key isEqualToString:@"n_symbol"] || [self numericPreference:key]) return value;
     if ([key isEqualToString:@"n_logotext"] || [key hasSuffix:@"font"] || [key hasSuffix:@"hex"] || [key isEqualToString:@"n_tick"]) return value;
-    if ([self numericPreference:key]) return [NSString stringWithFormat:@"%+ld pt",(long)value.integerValue];
     if ([key isEqualToString:@"n_scale"]) return [NSString stringWithFormat:@"%.0f%%",value.doubleValue*100.0];
     NSString *label = [@"nv_" stringByAppendingString:[value stringByReplacingOccurrencesOfString:@"." withString:@"_"]];
     return FK3VNL(label);
@@ -834,19 +1222,19 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     if ([key isEqualToString:@"n_logohex"]) return UIColor.systemPinkColor;
     return UIColor.labelColor;
 }
-- (BOOL)showResetFor:(NSString *)key {
-    NSString *pref=[self extraPreference:key] ?: [self editKey:key];
-    if (!pref || [key isEqualToString:@"n_schedule"]) return NO;
-    if ([self numericPreference:key]) return [FBPPrefs.shared doubleForKey:pref]!=0;
-    NSString *mode=[self colorModeForKey:key];
-    if (mode && [[FBPPrefs.shared stringForKey:mode] isEqualToString:@"custom"]) return YES;
-    NSString *current = [FBPPrefs.shared stringForKey:pref] ?: @"";
-    NSString *initial = @{@"fk_fakefollowercount":@"1 triệu", @"fk_fakefollowingcount":@"199",
-        @"n_badgehex":@"#1877F2",@"n_tick":@"#FFFFFF"}[key] ?: [self choicesFor:key].firstObject ?: @"";
-    if (!current.length && ![self editKey:key]) return NO;
-    return ![current isEqualToString:initial];
+- (void)addRestoreTo:(UIAlertController *)alert key:(NSString *)key {
+    [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"restore_one") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action){ [self restoreItem:key]; }]];
 }
+
 - (void)restoreItem:(NSString *)key {
+    if ([key isEqualToString:@"fk_downloadquality"]) {
+        [FBPPrefs.shared removeOverrideForKey:FBPKeyDownloadQualityPicker];
+        [FBPPrefs.shared removeOverrideForKey:@"preferredVideoQuality"];
+        [FBPPrefs.shared commit];
+        [self.tableView reloadData];
+        return;
+    }
     NSString *pref=[self extraPreference:key] ?: [self editKey:key];
     if (!pref) return;
     [FBPPrefs.shared removeOverrideForKey:pref];
@@ -857,58 +1245,16 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     [self.tableView reloadData];
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,FK3VNL(@"restored"));
 }
-- (void)decorateAction:(UITableViewCell *)cell key:(NSString *)key {
-    BOOL restore=[self showResetFor:key], color=[self isSwatch:key];
-    if (!restore && !color) return;
-    __weak FK3VNSettingsViewController *weakSelf=self;
-    UIView *accessory=[[UIView alloc] initWithFrame:CGRectMake(0,0,restore && color ? 88 : 44,44)];
-    if (restore) {
-        UIButton *reset=[UIButton buttonWithType:UIButtonTypeSystem];
-        reset.frame=CGRectMake(0,0,44,44);
-        reset.tintColor=FK3VNGroupTint(self.selectedGroup);
-        [reset setImage:[UIImage systemImageNamed:@"arrow.counterclockwise.circle"
-                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22]] forState:UIControlStateNormal];
-        reset.accessibilityIdentifier=[@"fk3vn.restore." stringByAppendingString:key];
-        reset.accessibilityLabel=[NSString stringWithFormat:@"%@ · %@",FK3VNL(@"restore_one"),FK3VNL(key)];
-        [reset addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakSelf restoreItem:key]; }] forControlEvents:UIControlEventTouchUpInside];
-        [accessory addSubview:reset];
-    }
-    if (color) {
-        UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
-        button.frame=CGRectMake(restore ? 44 : 0,0,44,44);
-        UIView *circle=[[UIView alloc] initWithFrame:CGRectMake(7,7,30,30)];
-        circle.backgroundColor=[self swatchColor:key];
-        circle.layer.cornerRadius=15;
-        circle.layer.borderWidth=1;
-        circle.layer.borderColor=UIColor.separatorColor.CGColor;
-        circle.userInteractionEnabled=NO;
-        [button addSubview:circle];
-        button.accessibilityIdentifier=[@"fk3vn.swatch." stringByAppendingString:key];
-        button.accessibilityLabel=FK3VNL(key);
-        button.accessibilityValue=[self actionDetail:key];
-        [button addAction:[UIAction actionWithHandler:^(UIAction *a){ [weakSelf pickColor:key]; }] forControlEvents:UIControlEventTouchUpInside];
-        [accessory addSubview:button];
-    }
-    cell.accessoryType=UITableViewCellAccessoryNone;
-    cell.accessoryView=accessory;
-}
-- (void)editWordmark {
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:FK3VNL(@"n_logotext")
-        message:FK3VNL(@"n_logotext_desc") preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
-        field.text=[self preferenceValue:@"n_logotext"];
-        field.placeholder=@"facebook";
-        field.autocorrectionType=UITextAutocorrectionTypeNo;
-        field.clearButtonMode=UITextFieldViewModeWhileEditing;
-    }];
-    __weak UIAlertController *weakAlert=alert;
-    [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"fk_save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        NSString *v=[weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
-        if (v.length>32) v=[v substringWithRange:[v rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,32)]];
-        [self applyExtra:@"n_logotext" value:v];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
+- (void)showColorOptions:(NSString *)key cell:(UITableViewCell *)cell {
+    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:FK3VNL(key) message:nil
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    sheet.popoverPresentationController.sourceView=cell ?: self.view;
+    sheet.popoverPresentationController.sourceRect=cell ? cell.bounds : self.view.bounds;
+    [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"k_pick") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action){ [self pickColor:key]; }]];
+    [self addRestoreTo:sheet key:key];
+    [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)pickColor:(NSString *)key {
@@ -931,13 +1277,66 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     int (^channel)(CGFloat) = ^int(CGFloat x) {return (int)lround(MAX(0.,MIN(1.,x))*255);};
     [self applyExtra:key value:[NSString stringWithFormat:@"#%02X%02X%02X",channel(r),channel(g),channel(b)]];
 }
+- (void)importFont {
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeFont] asCopy:YES];
+    picker.delegate=self;
+    picker.allowsMultipleSelection=NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url=urls.firstObject;
+    BOOL scope=[url startAccessingSecurityScopedResource];
+    NSString *ext=url.pathExtension.lowercaseString;
+    NSNumber *size=nil;
+    [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    NSArray *desc=nil;
+    if (url.isFileURL && [@[@"ttf",@"otf"] containsObject:ext] && size.unsignedLongLongValue>0 &&
+        size.unsignedLongLongValue<=32ULL*1024*1024) {
+        desc=CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url));
+    }
+    NSString *family=desc.count ? CFBridgingRelease(CTFontDescriptorCopyAttribute(
+        (__bridge CTFontDescriptorRef)desc.firstObject,kCTFontFamilyNameAttribute)) : nil;
+    BOOL ok=family.length && [FBPRegisteredFontFamilies() containsObject:family];
+    if (family.length && !ok) {
+        NSURL *dst=[NSURL fileURLWithPath:[FBPUserFontsDirectoryPath() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:ext]]];
+        if ([NSFileManager.defaultManager copyItemAtURL:url toURL:dst error:nil]) {
+            FBPReloadFonts();
+            ok=[FBPRegisteredFontFamilies() containsObject:family] && [UIFont fontNamesForFamilyName:family].count;
+            if (!ok) {
+                [NSFileManager.defaultManager removeItemAtURL:dst error:nil];
+                FBPReloadFonts();
+            }
+        }
+    }
+    if (scope) [url stopAccessingSecurityScopedResource];
+    if (ok) [self applyExtra:@"n_font" value:family];
+    else [self message:FK3VNL(@"k_import_error")];
+}
+
+- (void)clearBasicLog {
+    UIAlertController *ask=[UIAlertController alertControllerWithTitle:FK3VNL(@"k_log_clear")
+        message:FK3VNL(@"k_log_clear_desc") preferredStyle:UIAlertControllerStyleAlert];
+    [ask addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [ask addAction:[UIAlertAction actionWithTitle:FK3VNL(@"k_log_clear") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
+        K37ClearBasicLog();
+        [self.tableView reloadData];
+    }]];
+    [self presentViewController:ask animated:YES completion:nil];
+}
+
 - (void)resetSettings {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:FK3VNL(@"n_reset") message:FK3VNL(@"n_reset_hint") preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"n_reset") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action){
+        K37ClearBasicLog();
         [FK3VNPrefs.shared resetToDefaults];
         FK3VNInvalidateLanguageCache();
         [FBPPrefs.shared resetToDefaults];
+        K37ResetUILanguage();
+        K37ForgetIcon();
         FK3VNResetUpdates();
         id root = self.navigationController.viewControllers.firstObject;
         if ([root isKindOfClass:FK3VNSettingsViewController.class]) {
@@ -954,12 +1353,22 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (BOOL)handleExtra:(NSString *)key cell:(UITableViewCell *)cell {
+    if ([key isEqualToString:@"k_log_clear"]) { [self clearBasicLog]; return YES; }
+    if ([key isEqualToString:@"k_log_export"]) { K37ExportBasicLog(self,cell); return YES; }
+    if ([key isEqualToString:@"k_fonts"]) { [self importFont]; return YES; }
+
+    if ([key isEqualToString:@"k_permission"] || [key isEqualToString:@"k_delivery"]) { K37OpenNotificationSettings(); return YES; }
+    if ([key isEqualToString:@"k_push"]) { [self reloadPermissions:nil]; return YES; }
+    if ([key isEqualToString:@"k_notify_export"]) { K37ExportNotificationStatus(self,cell); return YES; }
     if ([key isEqualToString:@"n_reset"]) { [self resetSettings]; return YES; }
     if ([key isEqualToString:@"n_check"]) { FK3VNCheckNow(self); return YES; }
     if ([key isEqualToString:@"n_report"]) { FK19Report(self,cell); return YES; }
     if (![self extraPreference:key]) return NO;
-    if ([key isEqualToString:@"n_logotext"]) { [self editWordmark]; return YES; }
-    if ([key hasSuffix:@"hex"] || [key isEqualToString:@"n_tick"]) { [self pickColor:key]; return YES; }
+    if ([key isEqualToString:@"n_logotext"] || [key isEqualToString:@"k_title"] ||
+        [key isEqualToString:@"n_symbol"] || [self numericPreference:key]) {
+        [self editInput:key]; return YES;
+    }
+    if ([self isSwatch:key]) { [self showColorOptions:key cell:cell]; return YES; }
     NSArray *choices = [self choicesFor:key];
     if (!choices.count) return NO;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:FK3VNL(key) message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -973,6 +1382,7 @@ typedef void (^FK3VNToggleHandler)(BOOL value);
             [self applyExtra:key value:value];
         }]];
     }
+    [self addRestoreTo:sheet key:key];
     [sheet addAction:[UIAlertAction actionWithTitle:FK3VNL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:sheet animated:YES completion:nil];
     return YES;

@@ -43,11 +43,16 @@ quit_section=ui.split('- (void)askToQuit {')[1].split('- (void)openMenuItem:')[0
 assert quit_section.count('[alert addAction:') == 2 and 'UIAlertControllerStyleAlert' in quit_section
 about=read('FK3VNAboutViewController.mm')
 assert 'FK3VNLicense.inc' in about
-assert not any(s in about+src+ui for s in ('jtisvietnamrepo', 'HiuKitsudo/FK3VN', 'open_telegram','fk_sources'))
+assert not any(s in about+src+ui for s in ('HiuKitsudo/FK3VN', 'open_telegram','fk_sources'))
+assert ui.count('https://t.me/jtisvietnamrepo')==1
+assert 'jtisvietnamrepo' not in about
+keys_new = {'k_telegram','k_telegram_desc','k_live','k_seen_title','k_seen_message','k_seen_done','k_seen_detail'}
 keys = set(re.findall(r'FK3VNL\(@"(\w+)"\)', ui+home+about+src))
+keys.update(keys_new)
+keys.update("confirm_"+k+"_title" for k in "like comment share post follow friend_request report message".split())
 keys.update('restore_one quit_confirm licenses fk_about k_notify k_notify_desc no_release n_update_error'.split())
 keys.update(f'k_theme{i}' for i in range(6))
-keys.update('kq_'+s for s in ['download_story','block_ads','anonymous_stories','fk_oled'])
+assert 'k_quick' not in home and 'kq_' not in home
 tables = {}
 embedded=read('FK3VNEmbedded.inc')
 for path in (root/'layout/Library/Application Support/FK3VN.bundle').rglob('Localizable.strings'):

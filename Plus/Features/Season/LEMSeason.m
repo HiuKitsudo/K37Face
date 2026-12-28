@@ -1,3 +1,4 @@
+#import "K37HomeView.h"
 // See LEMSeason.h. Where the ground goes is decided in FBPOLEDHooks.xm, which already
 // knows every dark surface of the app.
 
@@ -30,6 +31,7 @@ static NSString *lemByCalendar(void) {
 
 /// As it stands in Settings. nil: off.
 static NSString *lemPicked(void) {
+    if (FBPEnabled(@"k37.globalTheme")) return K37PaletteName();
     NSString *wanted = [FBPPrefs.shared stringForKey:FBPKeyLemSeason];
     if ([wanted isEqualToString:@"auto"]) return lemByCalendar();
     return wanted && [LEMSeasons() containsObject:wanted] ? wanted : nil;
@@ -38,6 +40,7 @@ static NSString *lemPicked(void) {
 BOOL LEMSeasonRefresh(void) {
     NSString *theme = lemPicked();
     CGFloat shade = 1 - MIN(MAX([FBPPrefs.shared doubleForKey:FBPKeyLemSeasonClear], 0.2), 0.82);
+    if (FBPEnabled(@"k37.globalTheme")) shade=.49;
     BOOL other = !(theme == gTheme || [theme isEqualToString:gTheme]) || (theme && fabs(shade - gShade) > 0.004);
     gTheme = theme;
     gShade = shade;
@@ -45,10 +48,11 @@ BOOL LEMSeasonRefresh(void) {
 }
 
 NSString *LEMSeasonTheme(void) { return gTheme; }
-NSString *LEMSeasonNow(void) { return lemPicked() ?: lemByCalendar(); }
+NSString *LEMSeasonNow(void) { return lemPicked() ?: K37PaletteName(); }
 CGFloat LEMSeasonShade(void) { return gShade; }
 
 UIColor *LEMSeasonBarColor(void) {
+    if (FBPEnabled(@"k37.globalTheme")) return K37BarTone();
     static NSDictionary<NSString *, UIColor *> *colors;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -116,7 +120,11 @@ static NSArray<UIColor *> *lemRow(const uint32_t *all) {
 NSArray<UIColor *> *LEMSeasonFill(NSString *theme) { return lemRow(lemColours(theme)->fill); }
 NSArray<UIColor *> *LEMSeasonEdge(NSString *theme) { return lemRow(lemColours(theme)->edge); }
 UIColor *LEMSeasonTint(NSString *theme) { return lemRGB(lemColours(theme)->tint); }
-NSArray<UIColor *> *LEMSeasonFlow(NSString *theme) { return lemRow(lemColours(theme ?: LEMSeasonNow())->flow); }
+NSArray<UIColor *> *LEMSeasonFlow(NSString *theme) {
+    if (!theme || [theme isEqualToString:K37PaletteName()])
+        return @[K37Accent(YES), UIColor.whiteColor, K37Accent(YES)];
+    return lemRow(lemColours(theme)->flow);
+}
 NSString *LEMModeNow(NSString *mode) { return [mode isEqualToString:@"theme"] ? [@"theme." stringByAppendingString:LEMSeasonNow()] : mode; }
 
 UIImage *LEMSeasonArt(NSString *name) {
@@ -211,7 +219,8 @@ void LEMSeasonFitGround(UIView *view) {
 
 void LEMSeasonLayGround(UIView *view, BOOL bar) {
     if (!gTheme || LEMSeasonHasGround(view)) return;
-    UIImage *picture = LEMSeasonArt([@"bg-" stringByAppendingString:gTheme]);
+    UIImage *picture = FBPEnabled(@"k37.globalTheme") ? K37Wallpaper() :
+        LEMSeasonArt([@"bg-" stringByAppendingString:gTheme]);
     if (!picture) return;
     LEMSeasonGround *ground = [LEMSeasonGround layer];
     ground.bar = bar;

@@ -1,3 +1,4 @@
+// Adapted for K37Face 1.10.1 from shajon-dev/Facebook-Plus 4a4a777db1 (GPL-3.0).
 // Removes the affiliate / product-link banner that Facebook pins to the bottom
 // of the comment sheet (https://github.com/shajon-dev/Facebook-Plus/issues/3).
 //
@@ -109,6 +110,73 @@
 %end
 
 %end // FBPReelsProductTag
+
+#pragma mark - Reels affiliate link card (Issue #12)
+
+// The card above the author's name: a product, and the shop it is sold on. The
+// plugin that draws it asks these two whether the Reel has one, the creator's
+// own link first and then a product Facebook picked. NO is every other Reel.
+%group FBPReelsAffiliateCard
+
+%hook FBShortsAffiliateLinkAttachmentEligibilityHelper
+
++ (BOOL)isAffiliateCTARenderingWithSocketFragment:(id)fragment
+                                          toolbox:(id)toolbox
+                                     playerOrigin:(id)origin {
+    BOOL shown = %orig;
+    if (!shown || !FBPEnabled(FBPKeyNoCommentProductBanner)) return shown;
+    FBPTraceFire("reels.AffiliateLinkAttachment.creatorLink.suppressed");
+    return NO;
+}
+
++ (BOOL)isRecPillRenderingWithSocketFragment:(id)fragment
+                                   awareness:(id)awareness
+                                     toolbox:(id)toolbox {
+    BOOL shown = %orig;
+    if (!shown || !FBPEnabled(FBPKeyNoCommentProductBanner)) return shown;
+    FBPTraceFire("reels.AffiliateLinkAttachment.recommended.suppressed");
+    return NO;
+}
+
+%end
+
+%end // FBPReelsAffiliateCard
+
+// Pausing the Reel brings its own surfaces, asked for separately: disassembled,
+// the gate below the "Shop now" one calls neither method above, so hiding the
+// card while the Reel plays leaves both standing. The two ...Enabled ones read a
+// mobile config and nothing about the Reel, so NO there is the state of every
+// account Facebook has not given the feature to, which is most of them.
+%group FBPReelsAffiliatePause
+
+%hook FBShortsAffiliateLinkAttachmentEligibilityHelper
+
++ (BOOL)isShopNowOnPauseEligibleWithSocketFragment:(id)fragment
+                                           toolbox:(id)toolbox
+                                      playerOrigin:(id)origin {
+    BOOL shown = %orig;
+    if (!shown || !FBPEnabled(FBPKeyNoCommentProductBanner)) return shown;
+    FBPTraceFire("reels.AffiliateLinkAttachment.shopNowOnPause.suppressed");
+    return NO;
+}
+
++ (BOOL)isShopNowOnPauseEnabledWithToolbox:(id)toolbox {
+    BOOL shown = %orig;
+    if (!shown || !FBPEnabled(FBPKeyNoCommentProductBanner)) return shown;
+    FBPTraceFire("reels.AffiliateLinkAttachment.shopNowOnPause.disabled");
+    return NO;
+}
+
++ (BOOL)isProductTagOnPauseEnabledWithToolbox:(id)toolbox {
+    BOOL shown = %orig;
+    if (!shown || !FBPEnabled(FBPKeyNoCommentProductBanner)) return shown;
+    FBPTraceFire("reels.AffiliateLinkAttachment.productTagOnPause.disabled");
+    return NO;
+}
+
+%end
+
+%end // FBPReelsAffiliatePause
 
 #pragma mark - Page video post affiliate / product banner (Issue #13)
 
@@ -389,8 +457,8 @@ void FBPInitCommentHooks(void) {
     // callback (see FBPEntry.xm) and FBP_ONCE keeps it to a single install.
     Class model = objc_getClass("FBCommentStreamRootComponentModel");
     if (model &&
-        FBPClassDefinesSelector(model, @selector(stickyFooterController)) &&
-        FBPClassDefinesSelector(model, @selector(stickyFooterStory))) {
+        [model instancesRespondToSelector:@selector(stickyFooterController)] &&
+        [model instancesRespondToSelector:@selector(stickyFooterStory)]) {
         FBP_ONCE(gCommentProductBanner) { %init(FBPCommentProductBanner); }
     } else {
         FBPLogOnce(@"FBCommentStreamRootComponentModel sticky-footer getters not found — comment product banner not hidden");
@@ -398,13 +466,33 @@ void FBPInitCommentHooks(void) {
 
     // The same affiliate card ON a Reel is a separate, Swift-backed surface.
     Class resolver =
-        NSClassFromString(@"_TtC43FBShortsCreatorStorefrontProductTagResolver43FBShortsCreatorStorefrontProductTagResolver")
+        objc_getClass("_TtC43FBShortsCreatorStorefrontProductTagResolver43FBShortsCreatorStorefrontProductTagResolver")
         ?: objc_getClass("FBShortsCreatorStorefrontProductTagResolver");
     if (resolver && [resolver respondsToSelector:@selector(hasAnyPayloadWithFragment:)]) {
         FBP_ONCE(gReelsProductTag) { %init(FBPReelsProductTag, FBPShortsProductTagResolver = resolver); }
         FBPLogOnce(@"reels: creator-storefront product-tag gate installed");
     } else {
         FBPLogOnce(@"reels: FBShortsCreatorStorefrontProductTagResolver not found");
+    }
+
+    Class affiliate = objc_getClass("FBShortsAffiliateLinkAttachmentEligibilityHelper");
+    if ([affiliate respondsToSelector:@selector(isAffiliateCTARenderingWithSocketFragment:toolbox:playerOrigin:)] &&
+        [affiliate respondsToSelector:@selector(isRecPillRenderingWithSocketFragment:awareness:toolbox:)]) {
+        FBP_ONCE(gReelsAffiliateCard) { %init(FBPReelsAffiliateCard); }
+        FBPLogOnce(@"reels: affiliate link card gate installed");
+    } else {
+        FBPLogOnce(@"reels: FBShortsAffiliateLinkAttachmentEligibilityHelper not found — affiliate card not hidden");
+    }
+
+    // Gated apart from the card above, so a renamed selector here cannot take
+    // that fix down with it.
+    if ([affiliate respondsToSelector:@selector(isShopNowOnPauseEligibleWithSocketFragment:toolbox:playerOrigin:)] &&
+        [affiliate respondsToSelector:@selector(isShopNowOnPauseEnabledWithToolbox:)] &&
+        [affiliate respondsToSelector:@selector(isProductTagOnPauseEnabledWithToolbox:)]) {
+        FBP_ONCE(gReelsAffiliatePause) { %init(FBPReelsAffiliatePause); }
+        FBPLogOnce(@"reels: affiliate pause card gate installed");
+    } else {
+        FBPLogOnce(@"reels: affiliate pause selectors not found — pause card not hidden");
     }
 
     // Video post affiliate/product banner layout collapse (Issue #13).
@@ -456,8 +544,8 @@ void FBPInitCommentHooks(void) {
     // Comment composer quick-reaction emoji bar suppression.
     Class emojiCtrl = objc_getClass("FBStaticEmojiBannerController");
     if (emojiCtrl &&
-        FBPClassDefinesSelector(emojiCtrl, @selector(_bannerProvidingBlock)) &&
-        FBPClassDefinesSelector(emojiCtrl, @selector(commentComposerComponentDidMount))) {
+        [emojiCtrl instancesRespondToSelector:@selector(_bannerProvidingBlock)] &&
+        [emojiCtrl instancesRespondToSelector:@selector(commentComposerComponentDidMount)]) {
         FBP_ONCE(gCommentEmojiBanner) {
             %init(FBPCommentEmojiBanner);
             FBPLogOnce(@"comments: FBStaticEmojiBannerController quick-emoji blocker installed");

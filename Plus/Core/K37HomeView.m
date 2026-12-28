@@ -1,3 +1,4 @@
+#import "FK3VNUIUtils.h"
 #import "K37HomeView.h"
 #import "FK3VNL10n.h"
 #import "FBPPrefs.h"
@@ -102,6 +103,55 @@ static UIImage *K37Scene(CGSize size,NSUInteger style,BOOL banner) {
         if (banner) skyGradient(ctx,[rgb(p.sky) colorWithAlphaComponent:.98],[rgb(p.sky) colorWithAlphaComponent:0],CGPointZero,CGPointMake(w*.76,0),0);
     }];
 }
+// A single shared canvas keeps the feed, bars and sheets on the same scene.
+NSString *K37PaletteName(void) {
+    static NSArray<NSString *> *names;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ names=@[@"cucquang",@"ha",@"tetdao",@"sen",@"hoanghon",@"dong"]; });
+    return names[selected()];
+}
+UIColor *K37BarTone(void) { return wash(themes[selected()].sky,.53,.018); }
+UIImage *K37Wallpaper(void) {
+    NSCAssert(NSThread.isMainThread,@"Render wallpaper on the main thread");
+    static UIImage *picture;
+    static NSUInteger previous=NSNotFound;
+    static CGSize last;
+    NSUInteger index=selected();
+    CGSize screen=UIScreen.mainScreen.bounds.size;
+    CGFloat factor=MIN(1.0,900.0/MAX(1,MAX(screen.width,screen.height)));
+    CGSize size=CGSizeMake(ceil(screen.width*factor),ceil(screen.height*factor));
+    if (!picture || index!=previous || !CGSizeEqualToSize(size,last)) {
+        previous=index; last=size;
+        picture=K37Scene(size,index,NO);
+    }
+    return picture;
+}
+
+// A double ridge and a tilted orbit echo the six landscape illustrations.
+static UIImage *K37Emblem(NSUInteger index) {
+    K37Palette p=themes[index];
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(44,44)] imageWithActions:^(UIGraphicsImageRendererContext *r) {
+        skyGradient(r.CGContext,rgb(p.sky),rgb(p.ink),CGPointZero,CGPointMake(38,44),0);
+        [rgb(p.glow) setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(24,8,10,10)] fill];
+        UIBezierPath *orbit=[UIBezierPath bezierPathWithOvalInRect:CGRectMake(-9,-1.6,18,3.2)];
+        [orbit applyTransform:CGAffineTransformRotate(CGAffineTransformMakeTranslation(29,13),-.37)];
+        [UIColor.whiteColor setStroke]; orbit.lineWidth=1.1; [orbit stroke];
+        UIBezierPath *ridge=[UIBezierPath bezierPath];
+        [ridge moveToPoint:CGPointMake(6,31)];
+        [ridge addLineToPoint:CGPointMake(16,16)];
+        [ridge addLineToPoint:CGPointMake(23,27)];
+        [ridge addLineToPoint:CGPointMake(28,21)];
+        [ridge addLineToPoint:CGPointMake(38,32)];
+        ridge.lineCapStyle=kCGLineCapRound; ridge.lineJoinStyle=kCGLineJoinRound;
+        ridge.lineWidth=3.4; [ridge stroke];
+        [rgb(p.glow) setStroke];
+        UIBezierPath *lake=[UIBezierPath bezierPath];
+        [lake moveToPoint:CGPointMake(13,35)];
+        [lake addQuadCurveToPoint:CGPointMake(31,34) controlPoint:CGPointMake(23,32)];
+        lake.lineWidth=1.7; lake.lineCapStyle=kCGLineCapRound; [lake stroke];
+    }];
+}
 static UILabel *titleLabel(CGFloat size,UIFontWeight weight) {
     UILabel *l=[UILabel new];
     l.font=[[UIFontMetrics defaultMetrics] scaledFontForFont:[UIFont systemFontOfSize:size weight:weight] maximumPointSize:size+7];
@@ -127,33 +177,32 @@ static UIButton *actionButton(NSString *symbol,NSString *label) {
 @property(nonatomic,strong) UISearchTextField *search;
 @property(nonatomic,strong) UIView *banner;
 @property(nonatomic,strong) UIImageView *sky;
-@property(nonatomic,strong) UILabel *brand,*version,*themeTitle,*quickTitle,*logo;
+@property(nonatomic,strong) UILabel *brand,*themeTitle;
+@property(nonatomic,strong) UIImageView *logo;
 @property(nonatomic,strong) UIButton *lang,*close;
 @property(nonatomic,strong) UIScrollView *strip;
 @property(nonatomic,copy) NSArray<UIButton *> *choices;
 @property(nonatomic,copy) NSArray<UILabel *> *captions;
-@property(nonatomic,copy) NSArray<UIView *> *cards;
-@property(nonatomic,copy) NSArray<NSString *> *keys;
 @property(nonatomic) NSUInteger lastPalette;
 @end
 @implementation K37HomeView
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self=[super initWithFrame:frame])) return nil;
     _lastPalette=NSNotFound;
-    _banner=[UIView new]; capsule(_banner,25);
+    _banner=[UIView new]; capsule(_banner,20);
     _banner.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.35].CGColor;
     [self addSubview:_banner];
     _sky=[UIImageView new]; [_banner addSubview:_sky];
-    _logo=titleLabel(26,UIFontWeightBlack); _logo.text=@"K";
-    _logo.textAlignment=NSTextAlignmentCenter;
-    _logo.backgroundColor=[UIColor.whiteColor colorWithAlphaComponent:.96];
-    _logo.transform=CGAffineTransformMakeRotation(-.105);
-    capsule(_logo,15); _logo.layer.borderWidth=0;
+    _logo=[UIImageView new];
+    _logo.isAccessibilityElement=NO;
+    _logo.contentMode=UIViewContentModeScaleAspectFill;
+    capsule(_logo,13);
+    _logo.layer.borderWidth=1.4;
+    _logo.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.82].CGColor;
     [_banner addSubview:_logo];
-    _brand=titleLabel(23,UIFontWeightHeavy); _brand.text=@"K37Face"; _brand.textColor=UIColor.whiteColor;
+    _brand=titleLabel(20,UIFontWeightHeavy); _brand.text=@"K37Face"; _brand.textColor=UIColor.whiteColor;
     _brand.numberOfLines=1; _brand.adjustsFontSizeToFitWidth=YES; _brand.minimumScaleFactor=.72;
-    _version=titleLabel(12,UIFontWeightMedium); _version.textColor=[UIColor.whiteColor colorWithAlphaComponent:.9];
-    [_banner addSubview:_brand]; [_banner addSubview:_version];
+    [_banner addSubview:_brand];
     _lang=actionButton(@"globe",@""); _close=actionButton(@"xmark",@"");
     [_lang addTarget:self action:@selector(language) forControlEvents:UIControlEventTouchUpInside];
     [_close addTarget:self action:@selector(done) forControlEvents:UIControlEventTouchUpInside];
@@ -165,19 +214,19 @@ static UIButton *actionButton(NSString *symbol,NSString *label) {
     _search.accessibilityIdentifier=@"k37.search";
     [_search addTarget:self action:@selector(changed) forControlEvents:UIControlEventEditingChanged];
     capsule(_search,16); [self addSubview:_search];
-    _themeTitle=titleLabel(16,UIFontWeightBold); _quickTitle=titleLabel(16,UIFontWeightBold);
-    [self addSubview:_themeTitle]; [self addSubview:_quickTitle];
+    _themeTitle=titleLabel(15,UIFontWeightBold);
+    [self addSubview:_themeTitle];
     _strip=[UIScrollView new]; _strip.showsHorizontalScrollIndicator=NO;
     _strip.alwaysBounceHorizontal=YES; [self addSubview:_strip];
     NSMutableArray *tiles=[NSMutableArray array], *names=[NSMutableArray array];
     for (NSUInteger i=0;i<K37Count;i++){
         UIButton *tile=[UIButton buttonWithType:UIButtonTypeCustom]; tile.tag=i;
-        [tile setBackgroundImage:K37Scene(CGSizeMake(76,88),i,NO) forState:UIControlStateNormal];
-        capsule(tile,18);
+        [tile setBackgroundImage:K37Scene(CGSizeMake(76,70),i,NO) forState:UIControlStateNormal];
+        capsule(tile,15);
         [tile addTarget:self action:@selector(selectTheme:) forControlEvents:UIControlEventTouchUpInside];
         UIImageView *check=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle.fill"]];
         check.frame=CGRectMake(47,7,22,22);check.tintColor=UIColor.whiteColor;
-        check.backgroundColor=rgb(themes[i].ink);check.layer.cornerRadius=11;check.clipsToBounds=YES;
+        check.backgroundColor=rgb(themes[i].ink);check.layer.cornerRadius=10;check.clipsToBounds=YES;
         check.tag=902; [tile addSubview:check];
         UILabel *caption=titleLabel(11,UIFontWeightMedium); caption.textAlignment=NSTextAlignmentCenter;
         caption.isAccessibilityElement=NO;
@@ -185,36 +234,16 @@ static UIButton *actionButton(NSString *symbol,NSString *label) {
         [tiles addObject:tile]; [names addObject:caption];
     }
     _choices=tiles; _captions=names;
-    _keys=@[@"block_ads",@"anonymous_stories",@"download_story",@"fk_oled"];
-    NSArray *symbols=@[@"shield.slash",@"eye.slash",@"arrow.down.circle",@"moon.stars.fill"];
-    NSMutableArray *cards=[NSMutableArray array];
-    for (NSUInteger i=0;i<_keys.count;i++){
-        UIView *card=[UIView new];capsule(card,19);
-        UIImageView *glyph=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbols[i]]];
-        glyph.contentMode=UIViewContentModeScaleAspectFit; glyph.tag=901; [card addSubview:glyph];
-        UILabel *label=titleLabel(13,UIFontWeightSemibold); label.tag=902; label.numberOfLines=0;
-        label.isAccessibilityElement=NO; [card addSubview:label];
-        UISwitch *sw=[UISwitch new]; sw.tag=903;
-        sw.accessibilityIdentifier=[@"k37.quick." stringByAppendingString:_keys[i]];
-        [sw addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
-        [card addSubview:sw]; [cards addObject:card]; [self addSubview:card];
-    }
-    _cards=cards;
     return self;
 }
 - (void)done { if (self.onDone) self.onDone(); }
 - (void)language { if (self.onLanguage) self.onLanguage(self.lang); }
 - (void)changed { if (self.queryChanged) self.queryChanged(self.search.text ?: @""); }
 - (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return YES; }
-- (void)toggle:(UISwitch *)sw {
-    NSUInteger i=[self.cards indexOfObject:sw.superview];
-    if (i>=self.keys.count || !self.quickAction) return;
-    self.quickAction(self.keys[i],sw.on);
-    [self refreshValues];
-}
 - (void)selectTheme:(UIButton *)sender {
     NSUInteger i=sender.tag; if (i>=K37Count) return;
     [FBPPrefs.shared setString:[@(i) stringValue] forKey:@"k37.palette"];
+    [FBPPrefs.shared setBool:YES forKey:@"k37.globalTheme"];
     [FBPPrefs.shared commit];
     [self.strip scrollRectToVisible:CGRectInset(sender.frame,-4,0) animated:!UIAccessibilityIsReduceMotionEnabled()];
     if (self.themeChanged) self.themeChanged();
@@ -226,27 +255,19 @@ static UIButton *actionButton(NSString *symbol,NSString *label) {
     self.search.clearButtonMode=UITextFieldViewModeAlways;
     self.search.accessibilityLabel=self.search.placeholder;
     self.themeTitle.text=FK3VNL(@"k_themes");
-    self.quickTitle.text=FK3VNL(@"k_quick");
-    NSString *fb=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    self.version.text=[NSString stringWithFormat:@"v%@   ·   Facebook %@",FBP_VERSION,fb ?: @"—"];
     for (NSUInteger i=0;i<K37Count;i++){
         UILabel *caption=self.captions[i];
         caption.text=FK3VNL([NSString stringWithFormat:@"k_theme%lu",(unsigned long)i]);
         self.choices[i].accessibilityLabel=caption.text;
-    }
-    for (NSUInteger i=0;i<self.cards.count;i++){
-        UILabel *name=[self.cards[i] viewWithTag:902];
-        name.text=FK3VNL([@"kq_" stringByAppendingString:self.keys[i]]);
-        UIView *toggle=[self.cards[i] viewWithTag:903];
-        toggle.accessibilityLabel=name.text;
-        toggle.accessibilityHint=FK3VNLDesc(self.keys[i]);
     }
     [self refreshValues];
 }
 - (void)refreshValues {
     BOOL dark=self.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
     UIColor *accent=K37Accent(dark);
-    self.logo.textColor=rgb(themes[selected()].ink);
+    BOOL synced=FBPEnabled(FBPKeyLemSeasonButtons);
+    UIColor *control=synced ? [rgb(themes[selected()].ink) colorWithAlphaComponent:.90] : [UIColor.blackColor colorWithAlphaComponent:.24];
+    self.lang.backgroundColor=self.close.backgroundColor=control;
     UIColor *edge=[UIColor.labelColor colorWithAlphaComponent:.13];
     self.search.layer.borderColor=edge.CGColor;self.search.tintColor=accent;
     self.search.backgroundColor=K37Panel(dark);
@@ -258,61 +279,109 @@ static UIButton *actionButton(NSString *symbol,NSString *label) {
         b.accessibilityTraits=UIAccessibilityTraitButton|(on?UIAccessibilityTraitSelected:0);
         self.captions[i].textColor=on?accent:UIColor.secondaryLabelColor;
     }
-    for (NSUInteger i=0;i<self.cards.count;i++) {
-        UIView *v=self.cards[i]; UISwitch *sw=[v viewWithTag:903];
-        if (self.quickValue) sw.on=self.quickValue(self.keys[i]);
-        sw.onTintColor=nil;
-        v.backgroundColor=sw.on?[accent colorWithAlphaComponent:dark?.15:.11]:K37Panel(dark);
-        v.layer.borderColor=(sw.on?[accent colorWithAlphaComponent:.55]:edge).CGColor;
-        [(UIImageView *)[v viewWithTag:901] setTintColor:accent];
-    }
 }
 - (CGFloat)arrange:(CGFloat)width margin:(CGFloat)inset collapsed:(BOOL)collapsed {
     CGFloat w=width-2*inset;
     if (w<160) return 0;
-    BOOL small=w<310 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
-    CGFloat h=small?126:110;
-    self.banner.frame=CGRectMake(inset,10,w,h);
+    BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+    BOOL large=UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
+    BOOL compact=w<266 || (large && w<320);
+    CGFloat h=compact ? 100 : 78;
+    self.banner.frame=CGRectMake(inset,7,w,h);
     if (self.lastPalette!=selected() || !CGSizeEqualToSize(self.sky.bounds.size,self.banner.bounds.size)){
-        self.lastPalette=selected(); self.sky.frame=self.banner.bounds;
+        self.lastPalette=selected();
+        self.sky.frame=self.banner.bounds;
         self.sky.image=K37Scene(self.sky.bounds.size,self.lastPalette,YES);
+        self.logo.image=K37Emblem(self.lastPalette);
     }
-    self.logo.bounds=CGRectMake(0,0,44,44); self.logo.center=CGPointMake(38,h/2);
-    self.brand.frame=CGRectMake(73,small?24:26,w-135,36);
-    self.close.frame=CGRectMake(w-54,10,44,44);
-    self.lang.frame=CGRectMake(w-54,h-54,44,44);
-    self.version.frame=CGRectMake(73,small?59:58,w-135,small?50:41);
-    CGFloat y=h+23;
+    CGFloat mid=compact ? 27 : h/2;
+    self.logo.frame=CGRectMake(rtl?w-52:12,mid-20,40,40);
+    self.brand.frame=CGRectMake(rtl?(compact?8:110):62,mid-21,MAX(1,w-(compact?70:172)),42);
+    self.brand.textAlignment=rtl?NSTextAlignmentRight:NSTextAlignmentLeft;
+    CGFloat buttonsY=compact?50:mid-22;
+    self.close.frame=CGRectMake(rtl?9:w-53,buttonsY,44,44);
+    self.lang.frame=CGRectMake(rtl?61:w-105,buttonsY,44,44);
+    CGFloat y=h+17;
     self.search.frame=CGRectMake(inset,y,w,44);
-    y+=52;
-    self.strip.hidden=self.themeTitle.hidden=self.quickTitle.hidden=collapsed;
-    for (UIView *v in self.cards) v.hidden=collapsed;
+    y+=48;
+    self.strip.hidden=self.themeTitle.hidden=collapsed;
     if (collapsed) return y;
-    self.themeTitle.frame=CGRectMake(inset+3,y,w-6,38);y+=39;
-    CGFloat heading=UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)?50:34;
-    self.strip.frame=CGRectMake(inset,y,w,88+heading);
+    self.themeTitle.frame=CGRectMake(inset+2,y,w-4,large?38:31);
+    y=CGRectGetMaxY(self.themeTitle.frame)+2;
+    CGFloat tileWidth=large?86:MIN(76,MAX(62,floor((w-32)/5)));
+    CGFloat tileHeight=large?74:64;
+    CGFloat heading=large?49:32;
+    self.strip.frame=CGRectMake(inset,y,w,tileHeight+heading);
     for (NSUInteger i=0;i<K37Count;i++){
-        self.choices[i].frame=CGRectMake(i*86,0,76,88);
-        self.captions[i].frame=CGRectMake(i*86,88,76,heading);
+        CGFloat x=i*(tileWidth+8);
+        self.choices[i].frame=CGRectMake(x,0,tileWidth,tileHeight);
+        [self.choices[i] viewWithTag:902].frame=CGRectMake(tileWidth-25,5,20,20);
+        self.captions[i].frame=CGRectMake(x,tileHeight,tileWidth,heading);
     }
-    self.strip.contentSize=CGSizeMake(86*K37Count-10,88+heading);
-    y+=88+heading;
-    self.quickTitle.frame=CGRectMake(inset+3,y,w-6,38);y+=40;
-    NSUInteger cols=small?1:2;
-    CGFloat cardWidth=(w-(cols-1)*10)/cols;
-    CGFloat labelWidth=cardWidth-103;
-    CGFloat rowHeight=67;
-    for (UIView *v in self.cards) {
-        UILabel *name=[v viewWithTag:902];
-        rowHeight=MAX(rowHeight,ceil([name sizeThatFits:CGSizeMake(labelWidth,CGFLOAT_MAX)].height)+22);
-    }
-    for (NSUInteger i=0;i<self.cards.count;i++) {
-        UIView *v=self.cards[i];
-        v.frame=CGRectMake(inset+(i%cols)*(cardWidth+10),y+(i/cols)*(rowHeight+10),cardWidth,rowHeight);
-        [v viewWithTag:901].frame=CGRectMake(10,rowHeight/2-10,20,20);
-        [v viewWithTag:902].frame=CGRectMake(36,4,labelWidth,rowHeight-8);
-        [v viewWithTag:903].center=CGPointMake(cardWidth-35,rowHeight/2);
-    }
-    return y+(self.cards.count/cols)*(rowHeight+10);
+    self.strip.contentSize=CGSizeMake((tileWidth+8)*K37Count-8,tileHeight+heading);
+    return CGRectGetMaxY(self.strip.frame);
 }
 @end
+
+// The detail header shares the home artwork, without allocating a second set of theme tiles.
+@interface K37SectionBanner : UIView
+@property(nonatomic,strong) UIImageView *scene;
+@property(nonatomic,strong) UIImageView *mark;
+@property(nonatomic,strong) UILabel *heading;
+@property(nonatomic) NSUInteger palette;
+@end
+
+@implementation K37SectionBanner
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self=[super initWithFrame:frame])) return nil;
+    _palette=NSNotFound;
+    _scene=[UIImageView new];
+    capsule(_scene,20);
+    _scene.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.35].CGColor;
+    [self addSubview:_scene];
+    _mark=[UIImageView new];
+    _mark.isAccessibilityElement=NO;
+    _mark.contentMode=UIViewContentModeScaleAspectFit;
+    capsule(_mark,10);
+    _mark.layer.borderColor=[UIColor.whiteColor colorWithAlphaComponent:.48].CGColor;
+    [_scene addSubview:_mark];
+    _heading=titleLabel(20,UIFontWeightHeavy);
+    _heading.textColor=UIColor.whiteColor;
+    _heading.numberOfLines=0;
+    _heading.accessibilityTraits=UIAccessibilityTraitHeader;
+    [_scene addSubview:_heading];
+    return self;
+}
+- (void)sizeForTable:(UITableView *)table title:(NSString *)title {
+    CGFloat width=CGRectGetWidth(table.bounds), inset=MAX(18,table.layoutMargins.left);
+    CGFloat w=width-2*inset;
+    if (w<140) return;
+    self.heading.text=title;
+    BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat available=w-79;
+    CGFloat th=ceil([self.heading sizeThatFits:CGSizeMake(available,CGFLOAT_MAX)].height);
+    CGFloat h=MAX(74,th+26);
+    self.scene.frame=CGRectMake(inset,6,w,h);
+    self.mark.bounds=CGRectMake(0,0,38,38);
+    self.mark.center=CGPointMake(rtl?w-33:33,h/2);
+
+    self.heading.textAlignment=rtl ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    self.heading.frame=CGRectMake(rtl?15:64,floor((h-th)/2),available,th);
+    if (self.palette!=selected() || !CGSizeEqualToSize(self.scene.image.size,self.scene.bounds.size)) {
+        self.palette=selected();
+        self.scene.image=K37Scene(self.scene.bounds.size,self.palette,YES);
+    }
+    if (table.tableHeaderView!=self || fabs(self.bounds.size.width-width)>.5 || fabs(self.bounds.size.height-h-12)>.5) {
+        self.frame=CGRectMake(0,0,width,h+12);
+        table.tableHeaderView=self;
+    }
+}
+@end
+
+void K37ShowSectionHeader(UITableView *table, NSString *title, NSString *iconKey) {
+    if (!table || !title.length) return;
+    K37SectionBanner *banner=[table.tableHeaderView isKindOfClass:K37SectionBanner.class]
+        ? (K37SectionBanner *)table.tableHeaderView : [[K37SectionBanner alloc] initWithFrame:CGRectZero];
+    banner.mark.image=FK3VNMenuIcon(iconKey);
+    [banner sizeForTable:table title:title];
+}

@@ -9,12 +9,12 @@ rows = re.findall(r'(?:row|toggle)\(@"(\w+)"',ui)
 assert len(rows) == len(set(rows)) and len(rows)>=52
 actions = re.findall(r'row\(@"(\w+)", NO, nil, nil\)',ui)
 prefs=dict(re.findall(r'@"(\w+)":(FBPKey\w+|@"fk19\.\w+")',ui.split('- (NSString *)extraPreference:')[1].split('}[key]')[0]))
-assert len(prefs)==19 and set(prefs)<=set(actions)
+assert len(prefs)==20 and set(prefs)<=set(actions)
 for key in actions:
     assert key in prefs or f'isEqualToString:@"{key}"' in ui,key
 features = '\n'.join(p.read_text('utf8') for p in (root/'Plus/Features').rglob('*') if p.suffix in {'.m','.mm','.xm'})
 for setting in re.findall(r'toggle\(@"\w+", (FBPKey\w+)\)',ui):
-    consumers = features if setting != 'FBPKeyNotifyUpdates' else read('FK3VNUpdates.m')
+    consumers = features if setting not in {'FBPKeyNotifyUpdates','FBPKeyLogsKeep'} else read('FK3VNUpdates.m' if setting=='FBPKeyNotifyUpdates' else 'FK19Services.m')
     assert setting in consumers, setting
 for file in ['FBPReelsDownloader.xm','FBPStoryDownloader.xm','FK3VNFeedVideo.xm']:
     assert 'FBPDownloadPresentPicker(' in read(file),file

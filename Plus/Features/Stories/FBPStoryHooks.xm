@@ -1,3 +1,4 @@
+#import "FK3VNL10n.h"
 // Stories: incognito viewing, manual mark-as-seen, no auto-advance, and
 // removal of the tray at the top of News Feed.
 
@@ -30,7 +31,8 @@ static SEL FBPMarkSeenLegacySelector(void) {
 
 /// Set while the user explicitly asks to be marked as seen, so the suppression
 /// below lets that one call through.
-static BOOL gAllowSeenPassthrough = NO;
+static thread_local BOOL gAllowSeenPassthrough = NO;
+BOOL K37UserConfirmedStory(void) { return gAllowSeenPassthrough; }
 
 #pragma mark - Incognito
 
@@ -183,7 +185,7 @@ shouldMarkThreadSeenStateUpdates:(BOOL)shouldUpdate {
     [invocation invoke];
     gAllowSeenPassthrough = NO;
 
-    [FBPToastManager.shared showMessage:@"Marked as seen" success:YES];
+    [FBPToastManager.shared showMessage:FK3VNL(@"k_seen_done") success:YES];
 }
 
 /// Asks first, then marks seen. Mark-as-seen is the eye button's only action, so
@@ -191,10 +193,10 @@ shouldMarkThreadSeenStateUpdates:(BOOL)shouldUpdate {
 /// — rather than an intermediate one-item menu.
 - (void)confirmAndMarkAsSeen {
     __weak typeof(self) weakSelf = self;
-    [FBPAlert showWithTitle:@"Mark as seen"
-                    message:@"Send the read receipt for this story now?"
+    [FBPAlert showWithTitle:FK3VNL(@"k_seen_title")
+                    message:FK3VNL(@"k_seen_message")
                 cancelTitle:FBPL(@"common.cancel")
-               confirmTitle:@"Mark as seen"
+               confirmTitle:FK3VNL(@"k_seen_title")
                 destructive:NO
                   onConfirm:^{ [weakSelf markCurrentThreadAsSeen]; }
                    onCancel:nil];
@@ -277,7 +279,7 @@ static BOOL FBPCanBuildStoryRow(void) {
 
 /// Whether the mark-as-seen row should be offered in the story menu.
 static BOOL FBPStoryRowWanted(void) {
-    return FBPEnabled(FBPKeyAnonymousStories);
+    return FBPEnabled(FBPKeyAnonymousStories) && FBPEnabled(K37KeyStorySeen);
 }
 
 /// Set once the row is actually built, so the fallback button stays out of the way.
@@ -312,8 +314,8 @@ static BOOL gStoryRowInstalled = NO;
     objc_setAssociatedObject(viewer, kStoryTargetKey, target,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    NSString *title  = @"Mark as seen";
-    NSString *detail = @"Send the read receipt for this story now.";
+    NSString *title  = FK3VNL(@"k_seen_title");
+    NSString *detail = FK3VNL(@"k_seen_detail");
 
     id bridge = [objc_getClass("FDSControl_SwiftBridge") alloc];
     SEL initSel = NSSelectorFromString(
@@ -323,7 +325,7 @@ static BOOL gStoryRowInstalled = NO;
     id (*build)(id, SEL, NSUInteger, id, id, id, id) =
         (id (*)(id, SEL, NSUInteger, id, id, id, id))objc_msgSend;
     bridge = build(bridge, initSel, 0, title, detail,
-                   ^{ [target markCurrentThreadAsSeen]; },
+                   ^{ [target confirmAndMarkAsSeen]; },
                    nil);
     if (!bridge) return %orig;
 
@@ -349,7 +351,7 @@ static const void *kStoryButtonTargetKey = &kStoryButtonTargetKey;
 
 static void FBPInstallStoryFallbackButton(UIViewController *controller) {
     if (gStoryRowInstalled) return;
-    if (!FBPEnabled(FBPKeyAnonymousStories)) return;
+    if (!FBPEnabled(FBPKeyAnonymousStories) || !FBPEnabled(K37KeyStorySeen)) return;
     if (!controller.isViewLoaded) return;
 
     UIView *host = controller.view;

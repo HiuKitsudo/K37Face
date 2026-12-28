@@ -1,3 +1,5 @@
+// Adapted for K37Face 1.10.1 from shajon-dev/Facebook-Plus 4a4a777db1 (GPL-3.0).
+#include <atomic>
 // Keeping the Reels tab where the user left it when the app comes back.
 //
 // Reels has no saved-reel store to restore from: FBVideoHomeDeepDiveAdvanced-
@@ -18,6 +20,11 @@
 
 #import <objc/runtime.h>
 
+// Defined in FBPFeedSeenHooks.xm: whether this run has anything to come back
+// to. Without it a cold start is told its empty pool is still good.
+static std::atomic<bool> k37Backgrounded(false);
+static BOOL FBPAppHasBeenBackgrounded(void) { return k37Backgrounded.load(); }
+
 #pragma mark - Reels feed refetch (CSR path)
 
 %group FBPReelsHeadRefetch
@@ -27,19 +34,19 @@
 
 - (BOOL)shouldRefreshData:(id)arg1 {
     FBPTraceFire("reels.FBVideoHomeFeedFetchingCSREmitter.shouldRefreshData");
-    if (FBPEnabled(FBPKeyNoAutoRefresh)) return NO;
+    if (FBPEnabled(FBPKeyNoAutoRefresh) && FBPAppHasBeenBackgrounded()) return NO;
     return %orig;
 }
 
 - (BOOL)isDataInvalid:(id)arg1 {
     FBPTraceFire("reels.FBVideoHomeFeedFetchingCSREmitter.isDataInvalid");
-    if (FBPEnabled(FBPKeyNoAutoRefresh)) return NO;
+    if (FBPEnabled(FBPKeyNoAutoRefresh) && FBPAppHasBeenBackgrounded()) return NO;
     return %orig;
 }
 
 - (void)_fetchHeadOnEnterForeground {
     FBPTraceFire("reels.FBVideoHomeFeedFetchingCSREmitter.fetchHeadOnEnterForeground");
-    if (FBPEnabled(FBPKeyNoAutoRefresh)) return;
+    if (FBPEnabled(FBPKeyNoAutoRefresh) && FBPAppHasBeenBackgrounded()) return;
     %orig;
 }
 
@@ -55,13 +62,13 @@
 
 - (BOOL)shouldRefreshData:(id)arg1 {
     FBPTraceFire("reels.FBVideoHomeFeedFetchingEmitter.shouldRefreshData");
-    if (FBPEnabled(FBPKeyNoAutoRefresh)) return NO;
+    if (FBPEnabled(FBPKeyNoAutoRefresh) && FBPAppHasBeenBackgrounded()) return NO;
     return %orig;
 }
 
 - (BOOL)isDataInvalid:(id)arg1 {
     FBPTraceFire("reels.FBVideoHomeFeedFetchingEmitter.isDataInvalid");
-    if (FBPEnabled(FBPKeyNoAutoRefresh)) return NO;
+    if (FBPEnabled(FBPKeyNoAutoRefresh) && FBPAppHasBeenBackgrounded()) return NO;
     return %orig;
 }
 
@@ -79,7 +86,7 @@
 // pull-to-refresh and tab reselect keep running.
 - (void)_startCacheInvalidationTimerDueToAutoRefresh {
     FBPTraceFire("reels.FBVideoHomeCSRRefreshBasedCacheInvalidator.autoRefreshTimer");
-    if (FBPEnabled(FBPKeyNoAutoRefresh)) return;
+    if (FBPEnabled(FBPKeyNoAutoRefresh) && FBPAppHasBeenBackgrounded()) return;
     %orig;
 }
 
@@ -90,9 +97,13 @@
 #pragma mark - Init
 
 void FBPInitReelsResumeHooks(void) {
+    FBP_ONCE(k37WatchBG) {
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){ k37Backgrounded=true; }];
+    }
     Class csr = objc_getClass("FBVideoHomeFeedFetchingCSREmitter");
-    if (csr && FBPClassDefinesSelector(csr, @selector(shouldRefreshData:)) &&
-        FBPClassDefinesSelector(csr, @selector(_fetchHeadOnEnterForeground))) {
+    if (csr && [csr instancesRespondToSelector:@selector(shouldRefreshData:)] &&
+        [csr instancesRespondToSelector:@selector(_fetchHeadOnEnterForeground)]) {
         FBP_ONCE(gReelsHeadRefetch) { %init(FBPReelsHeadRefetch); }
     } else {
         FBPLogOnce(@"Reels CSR fetching emitter not found — "
@@ -100,7 +111,7 @@ void FBPInitReelsResumeHooks(void) {
     }
 
     Class emitter = objc_getClass("FBVideoHomeFeedFetchingEmitter");
-    if (emitter && FBPClassDefinesSelector(emitter, @selector(shouldRefreshData:))) {
+    if (emitter && [emitter instancesRespondToSelector:@selector(shouldRefreshData:)]) {
         FBP_ONCE(gReelsLegacyRefetch) { %init(FBPReelsLegacyRefetch); }
     } else {
         FBPLogOnce(@"Reels non-CSR fetching emitter not found — "
@@ -109,7 +120,7 @@ void FBPInitReelsResumeHooks(void) {
 
     Class invalidator = objc_getClass("FBVideoHomeCSRRefreshBasedCacheInvalidator");
     if (invalidator &&
-        FBPClassDefinesSelector(invalidator, @selector(_startCacheInvalidationTimerDueToAutoRefresh))) {
+        [invalidator instancesRespondToSelector:@selector(_startCacheInvalidationTimerDueToAutoRefresh)]) {
         FBP_ONCE(gReelsCacheHold) { %init(FBPReelsCacheHold); }
     } else {
         FBPLogOnce(@"Reels cache invalidator not found — "

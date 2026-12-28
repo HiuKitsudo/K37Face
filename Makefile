@@ -17,8 +17,8 @@ TWEAK_NAME = K37Face
 PLUS_DIRS = Plus/Core $(wildcard Plus/UI/* Plus/Features/*)
 K37Face_FILES = Tweak.xm FK3VNPrefs.m FK3VNSettingsViewController.mm FK3VNL10n.m FK3VNUIUtils.m FK3VNAboutViewController.mm
 K37Face_FILES += $(foreach d,$(PLUS_DIRS),$(wildcard $(d)/*.m $(d)/*.mm $(d)/*.xm $(d)/*.c))
-K37Face_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -I. $(addprefix -I,$(PLUS_DIRS)) -include Plus/Core/FK3VNNamespace.h -include Plus/Core/FBPEarly.h -DFBP_VERSION='@"1.10.0"'
-K37Face_FRAMEWORKS = UIKit Foundation CoreFoundation Photos QuartzCore CoreGraphics CoreText AVFoundation AVKit CoreMedia CoreVideo VideoToolbox WebKit PhotosUI ImageIO UniformTypeIdentifiers
+K37Face_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -I. $(addprefix -I,$(PLUS_DIRS)) -include Plus/Core/FK3VNNamespace.h -include Plus/Core/FBPEarly.h -DFBP_VERSION='@"1.20.0"'
+K37Face_FRAMEWORKS = UIKit Foundation CoreFoundation Photos QuartzCore CoreGraphics CoreText AVFoundation AVKit CoreMedia CoreVideo VideoToolbox WebKit PhotosUI ImageIO UniformTypeIdentifiers UserNotifications Security PushKit
 ifeq ($(STANDALONE),1)
 K37Face_LOGOS_DEFAULT_GENERATOR = internal
 K37Face_CFLAGS += -DFK3VN_STANDALONE=1

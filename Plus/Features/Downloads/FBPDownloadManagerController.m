@@ -1,3 +1,5 @@
+#import "K37HomeView.h"
+#import "FK3VNL10n.h"
 // The manager list, its row, the poster-frame cache, and the HUD pill that
 // stands in for the progress popup this replaced.
 
@@ -288,8 +290,14 @@ static void FBPDownloadLoadAssetThumbnail(NSString *assetIdentifier,
     return [super initWithStyle:UITableViewStyleInsetGrouped];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    K37ShowSectionHeader(self.tableView,FK3VNL(@"fk_manager"),@"fk_manager");
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.navigationItem.titleView=[UIView new];
     self.title = FBPL(@"download.manager.title");
 
     // Fixed dark panel, matching the rest of the tweak's own screens.

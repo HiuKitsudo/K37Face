@@ -97,3 +97,5 @@ extern BOOL FBPDownloadQualityLoggingEnabled(void);
 #endif
 
 NS_ASSUME_NONNULL_END
+
+FOUNDATION_EXPORT BOOL FBPDownloadItemIsBroadcastingNow(id _Nullable item);

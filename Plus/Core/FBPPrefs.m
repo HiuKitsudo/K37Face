@@ -6,7 +6,13 @@ static NSString *FKLegacyKey(NSString *key) {
     static NSDictionary *map;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        map = @{FBPKeyReelsDownloaderEnabled: @"downloadReelsEnabled",
+        map = @{FBPKeyFeedLike: @"confirmLikeEnabled",
+                FBPKeyConfirmComment: @"confirmCommentEnabled",
+                FBPKeyConfirmShare: @"confirmShareEnabled",
+                FBPKeyConfirmFollow: @"confirmFollowEnabled",
+                FBPKeyConfirmFriend: @"confirmFriendRequestEnabled",
+                FBPKeyConfirmPost: @"confirmPostEnabled",
+                FBPKeyReelsDownloaderEnabled: @"downloadReelsEnabled",
                 FBPKeyStoryDownloaderEnabled: @"downloadStoryEnabled",
                 FBPKeyNoAds: @"blockAdsEnabled", FBPKeyNoReels: @"hideSuggestedReelsEnabled",
                 FBPKeyNoPYMK: @"hidePeopleYouMayKnowEnabled",

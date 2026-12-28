@@ -1,3 +1,4 @@
+#import "FBPToast.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 #import "FK3VNPrefs.h"
@@ -94,6 +95,10 @@ static UIView *FKHost(CALayer *layer) {
 - (void)download {
     if (![FK3VNPrefs shared].downloadVideoEnabled || !self.host || self.host != FKHost(self.video)) return;
     FBPDownloadSource *source = FKPlayback(self.host);
+    if (source.item && FBPDownloadItemIsBroadcastingNow(source.item)) {
+        [FBPToastManager.shared showMessage:FK3VNL(@"k_live") success:NO];
+        return;
+    }
     NSArray *variants = source.variants;
     NSURL *url = FKDirectURL(self.video);
     if (!variants.count && url) variants = FBPDownloadSingleVariant(url,nil);

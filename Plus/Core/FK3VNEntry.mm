@@ -21,24 +21,25 @@ extern void FBPInitFontHooks(void);
 extern void FBPInitTextColor(void);
 extern void FBPInitWordmark(void);
 extern void FBPInitGlassChrome(void);
+extern void K37InstallButtonAppearance(void);
 extern void FK19InstallPlayback(void);
 extern void FBPInitFeedHooks(void);
 extern void FBPInitOLEDHooks(void);
 
-// Defer the UIKit appearance hooks until OLED is first enabled.
+// Defer the UIKit appearance hooks until OLED or an app-wide theme is first enabled.
 static void FK3VNInstallOLED(void) {
     static BOOL installed;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         [NSNotificationCenter.defaultCenter addObserverForName:FBPSettingsDidChangeNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            if (!installed && FBPEnabled(FBPKeyOLED)) {
+            if (!installed && (FBPEnabled(FBPKeyOLED) || FBPEnabled(@"k37.globalTheme"))) {
                 installed = YES;
                 FBPInitOLEDHooks();
             }
         }];
     });
-    if (FBPEnabled(FBPKeyOLED)) {
+    if ((FBPEnabled(FBPKeyOLED) || FBPEnabled(@"k37.globalTheme"))) {
         installed = YES;
         FBPInitOLEDHooks();
     }
@@ -63,6 +64,13 @@ extern void FBPInitFakeFollowersHooks(void);
 extern void FBPInitVerifiedBadgeHooks(void);
 extern void FBPInitExtras(void);
 
+extern void FBPInitTabHideHooks(void);
+extern void FBPInitAudioFocus(void);
+extern void FBPInitLinkHooks(void);
+extern void FBPInitConfirmHooks(void);
+extern void FBPInitActionConfirm(void);
+extern void K37InitNav(void);
+extern void K37InitAudioOptions(void);
 static void FK3VNInstallFeatures(void) {
     FK3VNInstallLegacy();
     FK3VNInitMenu();
@@ -101,8 +109,16 @@ static void FK3VNInstallFeatures(void) {
     FBPInitTextColor();
     FBPInitWordmark();
     FBPInitGlassChrome();
+    K37InstallButtonAppearance();
     FK19InstallPlayback();
     FK19InstallServices();
+    FBPInitTabHideHooks();
+    FBPInitAudioFocus();
+    FBPInitLinkHooks();
+    FBPInitConfirmHooks();
+    FBPInitActionConfirm();
+    K37InitNav();
+    K37InitAudioOptions();
 
 }
 

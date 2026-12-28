@@ -1,8 +1,8 @@
 Package: com.kitsudo.fk3vn
 Name: K37Face
-Version: 1.10.0
+Version: 1.20.0
 Architecture: iphoneos-arm64
-Description: Facebook mod by Kitsudo — tải video/reel/story, chặn quảng cáo, xem story ẩn danh, phát nền, OLED, thông báo, tùy chỉnh Reels, hồ sơ cục bộ, biểu tượng, dọn cache và xác nhận hành động. Nhấn giữ thanh tab hoặc logo Facebook để mở K37Face.
+Description: Advanced customization for Facebook with a wide range of useful features. Press and hold the tab bar or Facebook logo to open the menu. Supports the latest version of Facebook.
 Maintainer: Kitsudo <https://t.me/Kitsudo>
 Author: Kitsudo
 Section: Tweaks
