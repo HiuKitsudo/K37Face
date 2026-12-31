@@ -48,8 +48,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends fakeroot rsync xz-utils libtinfo6 llvm
           sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv
           export THEOS="$RUNNER_TEMP/theos"
-          git clone --quiet https://github.com/roothide/theos.git "$THEOS"
-          git -C "$THEOS" checkout --quiet 88506b2c22e9e07dd4ed055f23c9e398a117a2c7
+          git init --quiet "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin 88506b2c22e9e07dd4ed055f23c9e398a117a2c7
+          git -C "$THEOS" checkout --quiet --detach FETCH_HEAD
           git -C "$THEOS" submodule update --init --recursive --jobs 4
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
