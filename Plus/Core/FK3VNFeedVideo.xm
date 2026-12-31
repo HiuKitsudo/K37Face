@@ -7,7 +7,8 @@
 #import "FBPDownloadVariants.h"
 #import "FBPPrefs.h"
 
-extern void FK3VNStartVideo(FBPDownloadVariant *, NSString *, NSString *, NSURL *);
+extern void FK3VNStartVideo(FBPDownloadVariant *, NSString *, NSString *, NSURL *, FBPDownloadVariantRefresher);
+extern "C" void K37PlayerBinding(CALayer *,BOOL);
 static NSHashTable<CALayer *> *observedLayers;
 static char kControl;
 
@@ -107,11 +108,14 @@ static UIView *FKHost(CALayer *layer) {
     NSString *title = source.mediaTitle ?: @"Video";
     NSURL *thumb = source.thumbnailURL;
     __weak UIView *origin = self.host;
-    FBPDownloadPresentPicker(variants,FK3VNTopViewController(),self.button,^NSArray *{
-        FBPDownloadSource *live = FKPlayback(origin);
+    FBPDownloadVariantRefresher refresh=^NSArray *{
+        if (!origin) return nil;
+        FBPDownloadSource *live=FKPlayback(origin);
+        if (FBPDownloadItemIsBroadcastingNow(live.item)) return nil;
         return [live.videoID isEqualToString:identifier] ? live.variants : nil;
-    },^(FBPDownloadVariant *choice){
-        FK3VNStartVideo(choice,identifier,title,thumb);
+    };
+    FBPDownloadPresentPicker(variants,FK3VNTopViewController(),self.button,refresh,^(FBPDownloadVariant *choice){
+        FK3VNStartVideo(choice,identifier,title,thumb,refresh);
     });
 }
 - (void)detach {
@@ -179,6 +183,25 @@ void FK19RefreshLayerPolicies(void) {
         if (player) FK19UpdatePolicy(player,FK19VideoEligible(layer));
     }
 }
+// Only consider a large layer in the active Reels viewport. Excludes preloads.
+AVPlayer *K37VisibleAVPlayer(UIView *root) {
+    if (!root.window || !NSThread.isMainThread) return nil;
+    AVPlayer *best=nil;
+    CGFloat area=0;
+    for (CALayer *layer in observedLayers.allObjects) {
+        if (![layer isKindOfClass:AVPlayerLayer.class] || layer.hidden || layer.opacity<.05) continue;
+        CALayer *parent=layer;
+        while (parent && parent!=root.layer && !parent.hidden && parent.opacity>=.05) parent=parent.superlayer;
+        if (parent!=root.layer) continue;
+        AVPlayer *player=((AVPlayerLayer *)layer).player;
+        if (!player.currentItem) continue;
+        CGRect visible=CGRectIntersection([layer convertRect:layer.bounds toLayer:root.layer],root.bounds);
+        if (CGRectIsEmpty(visible) || visible.size.width<root.bounds.size.width*.5 || visible.size.height<root.bounds.size.height*.25) continue;
+        CGFloat score=visible.size.width*visible.size.height*(player.rate>0 ? 2 : 1);
+        if (score>area) { best=player; area=score; }
+    }
+    return best;
+}
 void FK19FeedEnded(AVPlayerItem *item) {
     if (UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) return;
     for (CALayer *layer in observedLayers.allObjects) {
@@ -223,6 +246,7 @@ static void FKObserveVideo(CALayer *layer) {
         dispatch_async(dispatch_get_main_queue(), ^{ FKObserveVideo(layer); });
         return;
     }
+    K37PlayerBinding(layer,[layer isKindOfClass:AVPlayerLayer.class]);
     if (!observedLayers) observedLayers = [NSHashTable weakObjectsHashTable];
     if ([layer isKindOfClass:AVPlayerLayer.class]) {
         dispatch_async(dispatch_get_main_queue(), ^{

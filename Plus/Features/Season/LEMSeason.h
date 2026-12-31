@@ -53,6 +53,11 @@ BOOL LEMSeasonIsButton(UIView *view);
 void LEMSeasonButtonsSoon(void);
 void LEMSeasonButtonsTick(void);
 void LEMSeasonButtonsRepaint(void);
+void K37ThemeTab(UIView *bar);
+void K37RefreshActionView(UIView *view);
+BOOL K37ThemeControlsEnabled(void);
+UIColor *K37ControlInk(UITraitCollection * _Nullable traits);
+BOOL K37IsFacebookBlue(UIColor * _Nullable color, UITraitCollection * _Nullable traits);
 
 #ifdef __cplusplus
 }

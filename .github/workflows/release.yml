@@ -1,0 +1,120 @@
+name: Build and release K37Face
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in control, without the v prefix
+        type: string
+        required: true
+      publish:
+        description: Publish a new release after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k37face-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check version, notices, settings, media and playback
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fx "Version: $VERSION" control
+          test -s "releases/v$VERSION.md"
+          for test in Tests/check_*.py; do python3 "$test"; done
+          for test in quality policy; do
+            cc -std=c11 -Wall -Wextra -Werror "Tests/$test.c" -lm -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
+      - name: Prepare Theos, SDK and signing tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fakeroot rsync xz-utils libtinfo6 llvm
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv
+          export THEOS="$RUNNER_TEMP/theos"
+          git clone --quiet https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" checkout --quiet 88506b2c22e9e07dd4ed055f23c9e398a117a2c7
+          git -C "$THEOS" submodule update --init --recursive --jobs 4
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/ios.tar.xz" https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu20.04.tar.xz
+          mkdir -p "$THEOS/toolchain" "$THEOS/sdks"
+          tar -xJf "$RUNNER_TEMP/ios.tar.xz" -C "$THEOS/toolchain"
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/sdk.tar.xz" https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+          echo "5e0fd3f01266cce4ce012d4a99b38eb56578fca40d09edc81cd83dee958202fb  $RUNNER_TEMP/sdk.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$THEOS/sdks"
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/ldid" https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
+          echo "d7d8c8b06ec913b2778e3e2e0306b5383e83fafe994a3f8acf25f4a525e2a9e9  $RUNNER_TEMP/ldid" | sha256sum -c -
+          install -m 755 "$RUNNER_TEMP/ldid" "$THEOS/bin/ldid"
+          "$THEOS/toolchain/linux/iphone/bin/clang" --version
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
+      - name: Build standalone, Rootless and RootHide from the same commit
+        run: |
+          set -euo pipefail
+          for mode in standalone rootless roothide; do
+            folder="$RUNNER_TEMP/builds/$mode"
+            mkdir -p "$folder"
+            git archive HEAD | tar -xf - -C "$folder"
+            if [[ "$mode" == standalone ]]; then
+              make -C "$folder" -j"$(nproc)" all FINALPACKAGE=1 STANDALONE=1
+            else
+              make -C "$folder" -j"$(nproc)" package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME="$mode"
+            fi
+          done
+      - name: Assemble and verify TrollFools, DEBs, dylib and source
+        run: |
+          python3 tools/package_release.py "$RUNNER_TEMP/builds" "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum -c SHA256SUMS-release.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: K37Face-v${{ inputs.version }}
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository == 'HiuKitsudo/K37Face'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: K37Face-v${{ inputs.version }}
+          path: dist
+      - name: Verify the build and publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS-release.txt)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          refs=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [[ -n "$refs" ]]; then
+            echo "Tag v$VERSION already exists. Stopping."
+            exit 1
+          fi
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" \
+            --title "K37Face v$VERSION" --notes-file "releases/v$VERSION.md"

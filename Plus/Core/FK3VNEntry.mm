@@ -71,7 +71,14 @@ extern void FBPInitConfirmHooks(void);
 extern void FBPInitActionConfirm(void);
 extern void K37InitNav(void);
 extern void K37InitAudioOptions(void);
+extern void K37InitLatestFeed(void);
+extern void K37InitMessengerBar(void);
+extern void K37InitBestPlayback(void);
+
 static void FK3VNInstallFeatures(void) {
+    K37InitLatestFeed();
+    K37InitMessengerBar();
+    K37InitBestPlayback();
     FK3VNInstallLegacy();
     FK3VNInitMenu();
     FK3VNInstallOLED();
@@ -143,6 +150,11 @@ __attribute__((constructor)) static void FK3VNStart(void) {
         if (objc_getAssociatedObject(host, key)) return;
         objc_setAssociatedObject(host, key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         (void)FBPPrefs.shared;
+        // Match the original HDR startup order before media capability queries.
+        // Keep the rest of the UI installers deferred to the main queue.
+        FBPInitHDRHooks();
+        FBPInitOSNoticeHooks();
+        K37InitLatestFeed();
         _dyld_register_func_for_add_image(&FK3VNOnLoad);
         FBPMediaConversionPrewarm();
         FBPVP9BridgePrewarm();

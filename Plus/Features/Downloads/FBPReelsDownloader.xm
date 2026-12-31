@@ -586,7 +586,7 @@ static void FBPShowMessage(
                  videoID:(NSString *)videoID
                    title:(NSString *)title
             thumbnailURL:(NSURL *)thumbnailURL
-                 surface:(FBPDownloadJobSurface)surface;
+                 surface:(FBPDownloadJobSurface)surface refresh:(FBPDownloadVariantRefresher)refresh;
 
 @end
 
@@ -634,7 +634,7 @@ static NSError *FBPReelError(NSString *message) {
                  videoID:(NSString *)videoID
                    title:(NSString *)title
             thumbnailURL:(NSURL *)thumbnailURL
-                 surface:(FBPDownloadJobSurface)surface {
+                 surface:(FBPDownloadJobSurface)surface refresh:(FBPDownloadVariantRefresher)refresh {
 
     if (!variant.url) return;
 
@@ -649,19 +649,11 @@ static NSError *FBPReelError(NSString *message) {
                  needsConversion:variant.needsConversion
                    expectedBytes:variant.byteSize];
 
-    // Retry deliberately captures nothing but the two values it needs, so the
-    // block the job holds for the rest of the session does not keep a finished
-    // task — and its session, and its temporary files — alive with it.
-    //
-    // It re-runs from the same variant, which is the honest thing to offer: by
-    // the time the user reaches for Retry the signed URL may well have expired,
-    // and the failure it then reports is the expired-link message that tells
-    // them to tap download again on the Reel itself. Re-resolving is not
-    // possible from here — the reel it came from is long gone from the screen.
+    // The refresh block keeps only weak views and the original media identity.
     NSString *retryID = [videoID copy];
     FBPDownloadVariant *retryVariant = variant;
     [store setRetryWork:^(FBPDownloadJob *retried) {
-        [FBPReelDownloadTask runJob:retried variant:retryVariant videoID:retryID];
+        [FBPReelDownloadTask runJob:retried variant:K37RenewVariant(retryVariant,refresh) videoID:retryID];
     } forJob:job];
 
     [self runJob:job variant:variant videoID:videoID];
@@ -1323,27 +1315,22 @@ static void FBPUpdateHideOverlayButtonIcon(UIButton *button);
     // as above — a walk that lands on a different video must not swap the URL
     // out from under this download.
     __weak UIButton *weakSender = sender;
-    NSString *expectedItemID = [itemVideoID copy];
-
-    FBPDownloadPresentPicker(
-        variants,
-        FBPTopViewController(),
-        sender,
-        ^NSArray<FBPDownloadVariant *> *{
-            FBPDownloadSource *again =
-                FBPResolveActivePlayback(weakSender, NULL);
-            if (!again) return nil;
-            if (expectedItemID && again.videoID &&
-                ![again.videoID isEqualToString:expectedItemID]) {
-                return nil;
-            }
-            return again.variants;
-        },
+    NSString *expectedItemID=[itemVideoID.length ? itemVideoID : live.videoID copy];
+    __weak id originalItem=live.item;
+    FBPDownloadVariantRefresher refresh=^NSArray<FBPDownloadVariant *> *{
+        if (!weakSender) return nil;
+        FBPDownloadSource *again=FBPResolveActivePlayback(weakSender,NULL);
+        if (!again.item || FBPDownloadItemIsBroadcastingNow(again.item)) return nil;
+        if (expectedItemID.length ? ![expectedItemID isEqualToString:again.videoID] :
+                                    (!originalItem || originalItem!=again.item)) return nil;
+        return again.variants;
+    };
+    FBPDownloadPresentPicker(variants, FBPTopViewController(), sender, refresh,
         ^(FBPDownloadVariant *variant) {
             [FBPReelDownloadTask startWithVariant:variant
                                          videoID:downloadID
                                            title:mediaTitle
-                                    thumbnailURL:thumbnailURL surface:FBPDownloadJobSurfaceReel];
+                                    thumbnailURL:thumbnailURL surface:FBPDownloadJobSurfaceReel refresh:refresh];
         }
     );
 }
@@ -2784,33 +2771,73 @@ void FBPInitReelsDownloader(void) {
 }
 
 // Feed video uses exactly the same transfer, muxer, Photos and retry pipeline.
-void FK3VNStartVideo(FBPDownloadVariant *variant, NSString *videoID, NSString *title, NSURL *thumbnail) {
-    [FBPReelDownloadTask startWithVariant:variant videoID:videoID title:title thumbnailURL:thumbnail surface:FBPDownloadJobSurfaceFeed];
+void FK3VNStartVideo(FBPDownloadVariant *variant, NSString *videoID, NSString *title, NSURL *thumbnail, FBPDownloadVariantRefresher refresh) {
+    [FBPReelDownloadTask startWithVariant:variant videoID:videoID title:title thumbnailURL:thumbnail surface:FBPDownloadJobSurfaceFeed refresh:refresh];
+}
+
+
+// Recover the live controller even if the initial player callback ran before the
+// tweak loaded or Facebook recreated the viewer while the switch was off.
+UIViewController *K37ActiveReel(id *active) {
+    if (active) *active=nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
+        UIWindow *window=((UIWindowScene *)scene).keyWindow;
+        if (!window || window.hidden || window.windowLevel!=UIWindowLevelNormal) continue;
+        UIViewController *vc=FBPReelsPlayerForWindow(window);
+        if (!vc || vc.viewIfLoaded.window!=window || vc.presentedViewController) continue;
+        id feed=FBPObjectIvar(vc,"_feedViewController");
+        id advance=FBPObjectIvar(feed,"_feedAutoAdvanceController");
+        id monitor=FBPObjectIvar(advance,"_currentVideoMonitor");
+        id playback=FBPSafeObjectGetter(monitor,@"activePlaybackController") ?:
+            FBPSafeObjectGetter(feed,@"activePlaybackController") ?: FBPSafeObjectGetter(vc,@"playbackController");
+        if (active) *active=playback;
+        return vc;
+    }
+    return nil;
 }
 
 UIScrollView *FK19ReelList(UIViewController *owner) {
     UIView *root=owner.viewIfLoaded;
-    if (!root.window || !root.window.isKeyWindow) return nil;
-    // A full-screen player can either own the pager or sit inside a page.
-    NSMutableArray<UIView *> *starts=[NSMutableArray arrayWithObject:root];
-    for (UIView *bar in gSidebars.allObjects) {
-        if (bar.window!=root.window || bar.hidden || bar.alpha<.1 || ![bar isDescendantOfView:root]) continue;
-        CGRect rect=[bar convertRect:bar.bounds toView:root];
-        if (CGRectIntersectsRect(root.bounds,rect)) [starts insertObject:bar atIndex:0];
-    }
-    for (UIView *start in starts) {
-        for (UIView *v=start;v;v=v.superview) {
-            if (![v isKindOfClass:UIScrollView.class]) continue;
-            UIScrollView *s=(UIScrollView *)v;
-            BOOL inside=[v isDescendantOfView:root];
-            if (!inside && !s.pagingEnabled) continue;
-            if ((!s.pagingEnabled && ![s isKindOfClass:UICollectionView.class]) || !s.scrollEnabled) continue;
-            if (s.bounds.size.height<root.window.bounds.size.height*.55 ||
-                s.bounds.size.width<root.bounds.size.width*.65 ||
-                s.contentSize.height<s.bounds.size.height*1.1) continue;
-            CGRect page=[root convertRect:root.bounds toView:s];
-            if (CGRectContainsPoint(page,CGPointMake(CGRectGetMidX(s.bounds),CGRectGetMidY(s.bounds)))) return s;
+    if (!root.window.isKeyWindow || root.hidden || root.alpha<.1) return nil;
+    NSMutableArray<UIView *> *nodes=[NSMutableArray arrayWithObject:root];
+    UIViewController *feed=FBPObjectIvar(owner,"_feedViewController");
+    UIView *feedRoot=[feed isKindOfClass:UIViewController.class] ? feed.viewIfLoaded : nil;
+    UIScrollView *best=nil;
+    NSInteger bestScore=-1;
+    CGPoint center=CGPointMake(CGRectGetMidX(root.bounds),CGRectGetMidY(root.bounds));
+    // Invoked only at playback end. Sidebar visibility is not required.
+    for (NSUInteger i=0; i<nodes.count && i<1400; i++) {
+        UIView *v=nodes[i];
+        if (v.hidden || v.alpha<.05 || v.window!=root.window) continue;
+        NSString *type=NSStringFromClass(v.class);
+        if ([type containsString:@"Comment"] || [type containsString:@"Reply"] || [type containsString:@"Sheet"]) continue;
+        if (nodes.count<1400) [nodes addObjectsFromArray:v.subviews];
+        if (![v isKindOfClass:UIScrollView.class]) continue;
+        UIScrollView *list=(UIScrollView *)v;
+        CGFloat height=CGRectGetHeight(list.bounds),width=CGRectGetWidth(list.bounds);
+        if (!list.scrollEnabled || height<root.window.bounds.size.height*.55 || width<root.bounds.size.width*.70 ||
+            !isfinite(list.contentSize.height) || list.contentSize.height<height*1.1 ||
+            list.contentSize.width>width*1.3 || !CGRectContainsPoint([v convertRect:v.bounds toView:root],center)) continue;
+        BOOL collection=[list isKindOfClass:UICollectionView.class];
+        BOOL feedMatch=feedRoot && (v==feedRoot || [v isDescendantOfView:feedRoot]);
+        BOOL known=[type containsString:@"Shorts"] || [type containsString:@"Reel"] || [type containsString:@"VideoHome"];
+        BOOL sidebar=NO;
+        for (UIView *bar in gSidebars.allObjects) {
+            if (bar.window==root.window && [bar isDescendantOfView:list] &&
+                CGRectIntersectsRect([bar convertRect:bar.bounds toView:list],list.bounds)) {sidebar=YES;break;}
         }
+        BOOL pageCell=NO;
+        if (collection) {
+            UICollectionView *cv=(UICollectionView *)list;
+            for (UICollectionViewCell *cell in cv.visibleCells) {
+                if (cell.bounds.size.height>=height*.58 && cell.bounds.size.width>=width*.75 &&
+                    CGRectContainsPoint([cell convertRect:cell.bounds toView:root],center)) {pageCell=YES;break;}
+            }
+        }
+        if (!sidebar && !list.pagingEnabled && !known && !pageCell) continue;
+        NSInteger score=20*sidebar+8*pageCell+6*list.pagingEnabled+5*known+3*feedMatch+collection;
+        if (score>bestScore) {bestScore=score; best=list;}
     }
-    return nil;
+    return best;
 }

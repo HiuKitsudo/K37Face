@@ -72,9 +72,13 @@ FBPDownloadSourceFromPlaybackController(id _Nullable playbackController);
 
 typedef NSArray<FBPDownloadVariant *> *_Nullable (^FBPDownloadVariantRefresher)(void);
 
+/// Refresh only the originally bound media and keep the mux/codec contract.
+extern FBPDownloadVariant *K37RenewVariant(FBPDownloadVariant *picked,
+                                            FBPDownloadVariantRefresher _Nullable refresh);
+
 /// @param refresh Optional, and called on the pick because a sheet left open can
-///   outlive the signed URL it was built from. Matched by title then pixel
-///   height. Not called on the no-sheet path, which runs @c chosen synchronously.
+///   outlive its URLs. Direct downloads refresh only near expiry. A user retry
+///   always tries to resolve the original media again on the main thread.
 extern void FBPDownloadPresentPicker(NSArray<FBPDownloadVariant *> *variants,
                                      UIViewController *_Nullable presenter,
                                      UIView *_Nullable sourceView,

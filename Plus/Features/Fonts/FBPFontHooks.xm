@@ -91,7 +91,7 @@ extern "C" void FBPReloadFonts(void) {
         // Sideload layout: resource bundle missing or stale, so register
         // the font copies embedded in the dylib instead.
         NSString *dir = [NSTemporaryDirectory()
-            stringByAppendingPathComponent:@"FK3VNEmbeddedFonts"];
+            stringByAppendingPathComponent:@"FK3VNEmbeddedFonts-OFL1"];
         [NSFileManager.defaultManager createDirectoryAtPath:dir
                                 withIntermediateDirectories:YES attributes:nil error:NULL];
         // Unpacked once for each version, not at every launch.

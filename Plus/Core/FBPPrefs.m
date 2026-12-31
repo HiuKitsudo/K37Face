@@ -47,6 +47,9 @@ static NSString *FKPlusKey(NSString *key) {
     return prefs;
 }
 - (BOOL)boolForKey:(NSString *)key {
+    // Preserve an explicit opt-out across theme changes and upgrades.
+    if ([key isEqualToString:FBPKeyLemSeasonButtons] && ![NSUserDefaults.standardUserDefaults objectForKey:FKPlusKey(key)])
+        return [NSUserDefaults.standardUserDefaults boolForKey:FKPlusKey(@"k37.globalTheme")];
     NSString *legacy = FKLegacyKey(key);
     if (legacy) {
         BOOL fallback = [legacy isEqualToString:@"downloadReelsEnabled"] ||

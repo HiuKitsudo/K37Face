@@ -174,7 +174,8 @@ extern NSString *const FBPKeyLemNameFont;       // ... of one's own name on the 
 extern NSString *const FBPKeyLemTitleFont;      // ... of the title
 extern NSString *const FBPKeyLemTitleColor;     // "plate", or one of LEMColorModes()
 extern NSString *const FBPKeyLemTitle;          // Title on one's own picture; "" = none
-extern NSString *const FBPKeyLemLogoText;       // Words in place of the "facebook" logo at home; "" = the logo
+extern NSString *const FBPKeyLemLogoText;       // Empty input uses the K37Face home wordmark.
+#define K37_DEFAULT_WORDMARK @"K37Face"
 extern NSString *const FBPKeyLemLogoColor;      // Its colour: "default", "tet", "sea", "rainbow", "custom"
 extern NSString *const FBPKeyLemLogoCustomColor; // As "#RRGGBB", for "custom"
 extern NSString *const FBPKeyLemOwnName;       // Own name typed by hand; "" = read from the profile
@@ -261,3 +262,6 @@ NS_ASSUME_NONNULL_END
 #define K37KeyMarketGroups @"k37.marketGroups"
 #define K37KeyMarketPages @"k37.marketPages"
 #define K37KeyStorySeen @"k37.showSeen"
+#define K37KeyLatestFeed @"k37.latestFeed"
+#define K37KeyMessengerBar @"k37.hideMessengerBar"
+#define K37KeyMaxPlayback @"k37.highestPlayback"

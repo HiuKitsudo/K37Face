@@ -166,6 +166,19 @@ static os_log_t FBPFeedUnitLog(void) {
 /// the disabled diagnostic must cost one relaxed load and nothing more; an
 /// NSUserDefaults lookup per model would be scroll jank.
 static atomic_bool gFBPLogFeedUnits = false;
+static atomic_bool k37CountTypes;
+extern "C" void K37CountLocal(unsigned);
+static void K37MeasureUnit(id model) {
+    const char *type=class_getName(object_getClass(model));
+    if (!type || !strstr(type,"FeedUnit") || strstr(type,"Edge") || strstr(type,"Connection")) return;
+    unsigned bucket=0;
+    if (strstr(type,"Reels") || strstr(type,"Shorts")) bucket=1;
+    else if (strstr(type,"Stories") || strstr(type,"StoryBucket")) bucket=2;
+    else if (strstr(type,"Survey") || strstr(type,"Poll")) bucket=3;
+    else if (strstr(type,"Suggested") || strstr(type,"YouMayKnow") || strstr(type,"Recommendation")) bucket=4;
+    else if (strstr(type,"Sponsored") || strstr(type,"AdsFeed")) bucket=5;
+    K37CountLocal(bucket);
+}
 
 /// The filter's switches, mirrored. FBPShouldFilterModel runs for every object
 /// the Pando tree materialises, so they are read once on the refresh
@@ -268,6 +281,7 @@ static void FBPRefreshFeedFilterFlags(void) {
 }
 
 static void FBPRefreshFeedUnitLogging(void) {
+    atomic_store_explicit(&k37CountTypes,FBPEnabled(FBPKeyLogFeedUnits),memory_order_relaxed);
     // Diagnostic builds only, and off even there unless it is asked for: the
     // probe reads fourteen keys off every object the Pando tree materialises,
     // most of them absent, so most reads raise and catch, and it forces fields
@@ -383,6 +397,7 @@ static void FBPLogFeedUnit(id model) {
 static BOOL FBPShouldFilterModel(id model) {
     if (!model) return NO;
 
+    if (atomic_load_explicit(&k37CountTypes,memory_order_relaxed)) K37MeasureUnit(model);
     if (atomic_load_explicit(&gFBPLogFeedUnits, memory_order_relaxed)) {
         FBPLogFeedUnit(model);
     }

@@ -31,6 +31,22 @@
 /// Cached, refreshed on the settings-changed notification: the hot path must
 /// not touch NSUserDefaults.
 static BOOL gOLEDEnabled = NO;
+static BOOL k37MeasureGreys;
+extern "C" void K37CountLocal(unsigned);
+static void K37CountGrey(UIView *view) {
+    if (!k37MeasureGreys || !NSThread.isMainThread || !view.window || view.hidden || view.alpha<.5 ||
+        view.bounds.size.width<120 || view.bounds.size.height<44 || [view isKindOfClass:UIImageView.class]) return;
+    static char measured;
+    if (objc_getAssociatedObject(view,&measured)) return;
+    UIColor *color=view.backgroundColor;
+    if (!color && view.layer.backgroundColor) color=[UIColor colorWithCGColor:view.layer.backgroundColor];
+    CGFloat r=0,g=0,b=0,a=0;
+    if (![[color resolvedColorWithTraitCollection:view.traitCollection] getRed:&r green:&g blue:&b alpha:&a]) return;
+    CGFloat peak=MAX(r,MAX(g,b));
+    if (a<.55 || peak<.025 || peak>.43 || peak-MIN(r,MIN(g,b))>.05) return;
+    objc_setAssociatedObject(view,&measured,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    K37CountLocal(peak<.17 ? 6 : 7);
+}
 
 /// Whether the faint post separators stay visible: on keeps cards separated on
 /// black, off blacks the hairlines out too.
@@ -48,6 +64,7 @@ static void FBPRefreshOLED(void) {
     gSeasonMoved = LEMSeasonRefresh() || gSeasonMoved;
     gOLEDEnabled = FBPEnabled(FBPKeyOLED) || LEMSeasonTheme() != nil;
     gOLEDDividers = FBPEnabled(FBPKeyOLEDDividers);
+    k37MeasureGreys=FBPEnabled(FBPKeyOLED) && FBPEnabled(FBPKeyOLEDGreyDiag);
 #if FBP_DIAG
     FBPGreyDiagSwitch(FBPEnabled(FBPKeyOLEDGreyDiag));
 #endif
@@ -278,7 +295,9 @@ static BOOL FBPCGColorIsDark(CGColorRef cg) {
 
 /// The tweak's own UI keeps its own colours.
 static BOOL FBPOLEDSkip(UIView *view) {
-    return FBPClassIsOurs([view class]);
+    if (FBPClassIsOurs([view class])) return YES;
+    if ([view isKindOfClass:UITableView.class] && [NSStringFromClass(view.nextResponder.class) hasPrefix:@"FK3VN"]) return YES;
+    return NO;
 }
 
 /// YES when this view is shown in LIGHT appearance whatever the window is
@@ -572,6 +591,8 @@ static BOOL lemShowsFilm(UIView *view) {
     for (int up = 0; next && up < 12 && ![next isKindOfClass:UIViewController.class]; up++) next = next.nextResponder;
     if (![next isKindOfClass:UIViewController.class]) return NO;
     NSString *name = NSStringFromClass(next.class);
+    if ([name hasPrefix:@"FK3VN"] || [name isEqualToString:@"K37WallpaperController"] || [name isEqualToString:@"K37Gallery"] ||
+        [name isEqualToString:@"K37PlusPage"]) return YES;
     // The system's own pages: picking photos, files, colours.
     for (NSString *start in @[ @"PU", @"PX", @"PHPicker", @"UIImagePicker", @"UIDocument", @"UIActivity", @"UIColorPicker", @"DOC" ])
         if ([name hasPrefix:start]) return YES;
@@ -1655,6 +1676,7 @@ static void FBPApplyView(UIView *view, BOOL active) {
 #if FBP_DIAG
     if (gFBPGreyDiag) FBPGreyReport(view, NO);
 #endif
+    if (k37MeasureGreys) K37CountGrey(view);
 }
 
 /// The value to hand the original -setBackgroundColor:. Inactive drops any
@@ -1726,6 +1748,8 @@ static UIColor *FBPBGForSet(UIView *self, UIColor *color) {
 // no layout may follow.
 - (void)didMoveToWindow {
     %orig;
+    if (self.window && LEMSeasonIsButton(self)) LEMSeasonButtonsSoon();
+    K37RefreshActionView(self);
     if (!LEMSeasonTheme() || !self.window || !FBPOLEDActiveFor(self)) return;
     if (FBPWasTouched(self) || self.backgroundColor) FBPApplyView(self, YES);
 }
@@ -2116,6 +2140,7 @@ static void FBPSweepAppearance(void) {
 /// place on a page. Only what was painted before, and only what is on the screen.
 static void lemLookAgain(void) {
     if ([NSRunLoop.mainRunLoop.currentMode isEqualToString:UITrackingRunLoopMode]) return;
+    LEMSeasonButtonsTick();
     LEMSeasonFitGrounds();
     NSArray<UIView *> *painted;
     NSHashTable<UIView *> *table = FBPTouchedViews();

@@ -26,8 +26,9 @@ static NSHashTable<UIView *> *gBars;
 static NSHashTable<UIImageView *> *gLogos;
 
 static NSString *lemLogoText(void) {
-    return [[FBPPrefs.shared stringForKey:FBPKeyLemLogoText]
-        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    NSString *saved = [[FBPPrefs.shared stringForKey:FBPKeyLemLogoText]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return saved.length ? saved : K37_DEFAULT_WORDMARK;
 }
 
 static NSString *lemLogoMode(void) {

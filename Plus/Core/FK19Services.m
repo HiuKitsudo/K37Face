@@ -1,3 +1,4 @@
+#import "K37Gallery.h"
 #import "FK3VNUpdates.h"
 #import "FK3VNPrefs.h"
 #import "FK19Services.h"
@@ -8,7 +9,21 @@
 #import "FK3VNL10n.h"
 #import <objc/runtime.h>
 #import <limits.h>
+extern NSDictionary *K37ReminderSummary(void);
 
+extern NSDictionary *K37HDRSummary(void);
+extern NSDictionary *K37ReelReport(void);
+#import <stdatomic.h>
+static atomic_uint k37Counts[8];
+void K37CountLocal(unsigned bucket) {
+    if (bucket<8) atomic_fetch_add_explicit(&k37Counts[bucket],1,memory_order_relaxed);
+}
+static NSDictionary *K37SessionCounts(void) {
+    NSArray *labels=@[@"feedOther",@"reels",@"story",@"survey",@"suggestions",@"ads",@"oledDarkGrey",@"oledGrey"];
+    NSMutableDictionary *values=[NSMutableDictionary dictionary];
+    for (unsigned i=0;i<8;i++) values[labels[i]]=@(atomic_load(&k37Counts[i]));
+    return values;
+}
 static BOOL busy, ranOnLaunch;
 static NSMutableDictionary<NSString *, NSNumber *> *eventTotals;
 static NSUInteger sweeps;
@@ -47,6 +62,7 @@ static void K37Track(NSString *category) {
     }
 }
 void K37ClearBasicLog(void) {
+    for (unsigned i=0;i<8;i++) atomic_store(&k37Counts[i],0);
     @synchronized (FK3VNPrefs.class) {
         K37Buckets=[NSMutableDictionary dictionary];
         [NSUserDefaults.standardUserDefaults removeObjectForKey:K37BasicLogKey];
@@ -159,7 +175,7 @@ void FK19Report(UIViewController *host, UIView *anchor) {
     @synchronized (FK3VNPrefs.class) { counts=eventTotals.copy ?: @{}; }
     NSDictionary *report=@{@"schema":@1, @"tweak":FBP_VERSION,@"iOS":UIDevice.currentDevice.systemVersion,
         @"facebook":[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"unknown",
-        @"classesPresent":surfaces,@"observedHooksByCategory":counts,@"downloadsByStage":jobs,@"cacheSweeps":@(sweeps),@"lastClearedBytes":@(lastBytes)};
+        @"classesPresent":surfaces,@"observedHooksByCategory":counts,@"reelAdvance":K37ReelReport(),@"hdrRendering":K37HDRSummary(),@"iosReminder":K37ReminderSummary(),@"localCounters":K37SessionCounts(),@"storyPreview":K37StorySummary(),@"downloadsByStage":jobs,@"cacheSweeps":@(sweeps),@"lastClearedBytes":@(lastBytes)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:nil];
     if (!data) return;
     NSURL *path=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"K37Face-report.json"]];

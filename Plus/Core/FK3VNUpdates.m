@@ -1,4 +1,5 @@
 #import "FK3VNUpdates.h"
+#import "K37ReleaseView.h"
 #import "FK19Policy.h"
 #import "FBPPrefs.h"
 #import "FK3VNL10n.h"
@@ -27,7 +28,6 @@ static NSDictionary *FKDecode(NSData *data) {
     if (!FKVersionOK(tag)) return nil;
     NSString *version = ([tag hasPrefix:@"v"] || [tag hasPrefix:@"V"]) ? [tag substringFromIndex:1] : tag;
     NSString *body = FKString(raw[@"body"],65536) ?: @"";
-    if (body.length>1600) body=[[body substringWithRange:[body rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,1600)]] stringByAppendingString:@"…"];
     return @{@"version":version,@"body":body};
 }
 
@@ -85,30 +85,9 @@ BOOL FK3VNChecking(void) { return checking; }
 static void FKRefresh(void) {
     [NSNotificationCenter.defaultCenter postNotificationName:FK3VNUpdateChanged object:nil];
 }
-static void K37Toast(UIViewController *host,NSString *message) {
-    if (!host.viewIfLoaded.window || host.navigationController.topViewController!=host || host.presentedViewController) return;
-    UIView *root=host.navigationController.view ?: host.view;
-    [[root viewWithTag:0x4B3737] removeFromSuperview];
-    UILabel *text=[UILabel new];
-    text.numberOfLines=0; text.text=message; text.textColor=UIColor.whiteColor;
-    text.textAlignment=NSTextAlignmentCenter; text.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-    UIView *pill=[UIView new]; pill.tag=0x4B3737; pill.userInteractionEnabled=NO;
-    pill.backgroundColor=[UIColor colorWithWhite:.11 alpha:.97]; pill.layer.cornerRadius=17;
-    pill.translatesAutoresizingMaskIntoConstraints=NO; text.translatesAutoresizingMaskIntoConstraints=NO;
-    [root addSubview:pill]; [pill addSubview:text];
-    [NSLayoutConstraint activateConstraints:@[
-        [pill.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
-        [pill.bottomAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.bottomAnchor constant:-20],
-        [pill.widthAnchor constraintLessThanOrEqualToAnchor:root.widthAnchor constant:-36],
-        [text.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor constant:16],
-        [text.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor constant:-16],
-        [text.topAnchor constraintEqualToAnchor:pill.topAnchor constant:12],
-        [text.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor constant:-12]
-    ]];
-    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,message);
-    [UIView animateWithDuration:.2 delay:2.4 options:UIViewAnimationOptionAllowUserInteraction animations:^{pill.alpha=0;} completion:^(BOOL done){[pill removeFromSuperview];}];
-}
+static __weak UIViewController *visibleRelease;
 static void K37Offer(UIViewController *page,NSDictionary *info,BOOL manual) {
+    if (visibleRelease) return;
     NSString *version=info[@"version"];
     if (!manual) {
         if (!FBPEnabled(FBPKeyNotifyUpdates)) return;
@@ -121,14 +100,9 @@ static void K37Offer(UIViewController *page,NSDictionary *info,BOOL manual) {
         [page isKindOfClass:UIAlertController.class] || page.presentedViewController ||
         UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) return;
     if (manual && page.navigationController.topViewController!=page) return;
-    NSString *notes=FKString(info[@"body"],1800);
-    NSString *message=[NSString stringWithFormat:@"K37Face %@  →  %@%@",FBP_VERSION,version,notes.length? [@"\n\n" stringByAppendingString:notes]:@""];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:FK3VNL(@"n_available") message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"k_later") style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:FK3VNL(@"k_download") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        FK3VNOpenURL(@"https://github.com/HiuKitsudo/K37Face/releases/latest");
-    }]];
-    [page presentViewController:alert animated:YES completion:^{
+    UIViewController *screen=K37ReleaseView(version,FKString(info[@"body"],65536));
+    visibleRelease=screen;
+    [page presentViewController:screen animated:YES completion:^{
         [FBPPrefs.shared setString:version forKey:FBPKeyLastNotifiedVersion];
         [FBPPrefs.shared commit];
     }];

@@ -451,7 +451,7 @@ NSArray<FBPDownloadVariant *> *FBPDownloadSingleVariant(NSURL *url, NSString *ti
     return variant ? @[variant] : @[];
 }
 
-NSArray<FBPDownloadVariant *> *FBPDownloadVariantsForItem(id item,
+static NSArray<FBPDownloadVariant *> *K37ResolveVariants(id item, BOOL story,
                                                           NSString **videoIDOut) {
     if (videoIDOut) *videoIDOut = nil;
     if (!item) return @[];
@@ -512,18 +512,33 @@ NSArray<FBPDownloadVariant *> *FBPDownloadVariantsForItem(id item,
     // the H and D of -HDPlaybackURL — and never by a number, because the only
     // number available describes the upload rather than these files. The exact
     // byte size beside it is what separates the two rows.
-    add(FBPDownloadMakeVariant(FBPDownloadFirstGetter(item, FBPDownloadHDURLNames()),
+    add(FBPDownloadMakeVariant(FBPDownloadFirstGetter(item, story ? @[@"HDPlaybackURL",@"hdPlaybackURL",@"hdPlaybackUrl",@"playbackHDURL",@"hdURL"] : FBPDownloadHDURLNames()),
                                FBPL(@"download.quality.progressive.hd"), nil,
                                0, hdBitRate, hdSize,
                                FBPDownloadVariantTierProgressive));
-    add(FBPDownloadMakeVariant(FBPDownloadFirstGetter(item, FBPDownloadSDURLNames()),
+    add(FBPDownloadMakeVariant(FBPDownloadFirstGetter(item, story ? @[@"SDPlaybackURL",@"sdPlaybackURL",@"sdPlaybackUrl"] : FBPDownloadSDURLNames()),
                                FBPL(@"download.quality.progressive.sd"), nil,
                                0, sdBitRate, sdSize,
                                FBPDownloadVariantTierProgressive));
 
     // Everything above is the progressive tier. The ladder replaces it when
     // there is one, and leaves this list untouched when there is not.
-    return FBPDownloadMergeDashLadder(item, [variants copy], beforeProgressive);
+    NSArray *ladder=FBPDownloadMergeDashLadder(item, [variants copy], beforeProgressive);
+    if (!story || !variants.count) return ladder;
+    // For Story retain the original progressive URLs alongside DASH. A partial
+    // manifest must not discard a usable HD download with audio.
+    NSMutableArray *combined=ladder.mutableCopy;
+    NSMutableSet *urls=[NSMutableSet set];
+    for (FBPDownloadVariant *entry in ladder) [urls addObject:entry.url.absoluteString];
+    for (FBPDownloadVariant *entry in variants)
+        if (![urls containsObject:entry.url.absoluteString]) [combined addObject:entry];
+    return combined.copy;
+}
+NSArray<FBPDownloadVariant *> *FBPDownloadVariantsForItem(id item, NSString **videoIDOut) {
+    return K37ResolveVariants(item,NO,videoIDOut);
+}
+NSArray<FBPDownloadVariant *> *K37VariantsForStory(id item, NSString **videoIDOut) {
+    return K37ResolveVariants(item,YES,videoIDOut);
 }
 
 #pragma mark - Source
@@ -593,58 +608,51 @@ FBPDownloadSource *FBPDownloadSourceFromPlaybackController(id playbackController
 /// fresh entry is taken whole, so a DASH variant's audio URL is renewed with its
 /// video URL: both carry the same `oe=` signature, and half a refreshed pair is
 /// worse than none. Matched by title first, which both lists build identically.
-static FBPDownloadVariant *FBPDownloadFreshenVariant(
-    FBPDownloadVariant *picked, FBPDownloadVariantRefresher refresh) {
-    if (!refresh || !picked) return picked;
-
-    NSArray<FBPDownloadVariant *> *fresh = nil;
-    @try {
-        fresh = refresh();
-    } @catch (__unused NSException *exception) {
-        return picked;
+static unsigned long long K37Expiry(NSURL *url) {
+    if (!url.query.length) return 0;
+    for (NSURLQueryItem *pair in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
+        if (![pair.name.lowercaseString isEqualToString:@"oe"]) continue;
+        NSString *value=pair.value;
+        if (value.length<7 || value.length>16) return 0;
+        NSScanner *scan=[NSScanner scannerWithString:value];
+        unsigned long long n=0;
+        if ([scan scanHexLongLong:&n] && scan.isAtEnd) return n;
     }
-    if (fresh.count == 0) return picked;
-
-    FBPDownloadVariant *match = nil;
-    for (FBPDownloadVariant *candidate in fresh) {
-        if (candidate.title.length && [candidate.title isEqualToString:picked.title]) {
-            match = candidate;
-            break;
-        }
-    }
-    // Fallback for a title that moved: the rung number, but only when exactly
-    // one fresh row carries it. Several rows legitimately share a `pixelHeight`
-    // now — Meta's 480p/540p/640p/720p rungs are all 1280x720, so all four rank
-    // 720 — and taking the first of those would refresh the tapped row's URL
-    // with a *different* rung's, which is worse than letting it expire.
-    if (!match && picked.pixelHeight > 0) {
-        FBPDownloadVariant *only = nil;
-        NSUInteger hits = 0;
-        for (FBPDownloadVariant *candidate in fresh) {
-            if (candidate.pixelHeight != picked.pixelHeight) continue;
-            only = candidate;
-            hits++;
-        }
-        if (hits == 1) match = only;
-    }
-    if (!match || !match.url) return picked;
-
-    BOOL sameAudio = (match.audioURL == picked.audioURL) ||
-                     [match.audioURL.absoluteString
-                         isEqualToString:picked.audioURL.absoluteString];
-    if ([match.url.absoluteString isEqualToString:picked.url.absoluteString] && sameAudio) {
-        return picked;
-    }
-
-    FBPLog(@"refreshed %@ URL at pick time", picked.title);
-    return match;
+    return 0;
 }
 
-/// The leading glyph for a row. Every resolution row gets the same camcorder, so
-/// the eye lands on the number rather than on a mechanism; a spherical row keeps
-/// the globe, being the one row that is not a resolution. A symbol the running
-/// iOS lacks resolves to nil and the row simply has no glyph, which is why none
-/// of this is gated on a version check.
+static BOOL K37Expiring(FBPDownloadVariant *variant,unsigned long long now) {
+    return K37NeedsRenewal(K37Expiry(variant.url),now) || K37NeedsRenewal(K37Expiry(variant.audioURL),now);
+}
+
+FBPDownloadVariant *K37RenewVariant(FBPDownloadVariant *picked, FBPDownloadVariantRefresher refresh) {
+    if (!refresh || !picked || !NSThread.isMainThread) return picked;
+    NSArray<FBPDownloadVariant *> *fresh=nil;
+    @try { fresh=refresh(); }
+    @catch (__unused NSException *exception) { return picked; }
+    FBPDownloadVariant *match=nil;
+    NSUInteger bySize=0;
+    unsigned long long now=(unsigned long long)NSDate.date.timeIntervalSince1970;
+    for (FBPDownloadVariant *v in fresh) {
+        unsigned long long videoEnd=K37Expiry(v.url), audioEnd=K37Expiry(v.audioURL);
+        if (!v.url || (videoEnd && videoEnd<=now) || (audioEnd && audioEnd<=now)) continue;
+        BOOL title=v.title.length && [v.title isEqualToString:picked.title];
+        if (!K37RetryCompatible(v.tier==picked.tier,v.needsMux==picked.needsMux,
+                v.needsConversion==picked.needsConversion,picked.pixelHeight,v.pixelHeight,title)) continue;
+        if (title) { match=v; bySize=1; break; }
+        bySize++;
+        match=v;
+    }
+    if (!match || bySize!=1) return picked;
+    if ([match.url isEqual:picked.url] &&
+        (match.audioURL==picked.audioURL || [match.audioURL isEqual:picked.audioURL])) return picked;
+    return match;
+}
+static FBPDownloadVariant *K37DirectVariant(FBPDownloadVariant *v, FBPDownloadVariantRefresher refresh) {
+    if (!refresh || !K37Expiring(v,(unsigned long long)NSDate.date.timeIntervalSince1970)) return v;
+    return K37RenewVariant(v,refresh);
+}
+
 static NSString *FBPDownloadIconForVariant(FBPDownloadVariant *variant) {
     if (variant.tier == FBPDownloadVariantTierSpherical) return @"globe";
     return @"video.fill";
@@ -705,7 +713,7 @@ static void FBPDownloadShowSheet(NSArray<FBPDownloadVariant *> *variants,
                                     detail:pick.detail
                                   iconName:FBPDownloadIconForVariant(pick)
                                    handler:^{
-                chosen(FBPDownloadFreshenVariant(pick, refresh));
+                chosen(K37RenewVariant(pick, refresh));
             }];
         // The resolution is the decision; the size only qualifies it, so the
         // title goes on the first line. The sheet's default order puts the grey
@@ -732,11 +740,11 @@ void FBPDownloadPresentPicker(NSArray<FBPDownloadVariant *> *variants,
     FBPDownloadVariant *best = variants.firstObject;
     if (!best) return;
 
-    if (variants.count == 1) { chosen(best); return; }
+    if (variants.count == 1) { chosen(K37DirectVariant(best,refresh)); return; }
     if (!FBPEnabled(FBPKeyDownloadQualityPicker)) {
         NSString *mode = [FBPPrefs.shared stringForKey:@"preferredVideoQuality"];
-        if ([mode isEqualToString:@"best"]) { chosen(best); return; }
-        if ([mode isEqualToString:@"small"]) { chosen(variants.lastObject); return; }
+        if ([mode isEqualToString:@"best"]) { chosen(K37DirectVariant(best,refresh)); return; }
+        if ([mode isEqualToString:@"small"]) { chosen(K37DirectVariant(variants.lastObject,refresh)); return; }
         int target = mode.intValue;
         if (target == 480 || target == 720 || target == 1080) {
             NSMutableData *buffer = [NSMutableData dataWithLength:sizeof(int) * variants.count];
@@ -749,8 +757,19 @@ void FBPDownloadPresentPicker(NSArray<FBPDownloadVariant *> *variants,
                 levels[i] = named && pixels>0 ? pixels : (int)v.pixelHeight;
             }
             int index = FKQualityIndex(levels, (int)variants.count, target);
-            if (index >= 0) chosen(variants[(NSUInteger)index]);
-            else chosen(target <= 480 ? variants.lastObject : variants.firstObject); // HD/SD only
+            // A progressive HD URL has no exact pixel label. Do not silently
+            // pick a low DASH rung simply because it is the only numbered one.
+            if (FKQualityPreferHD(target,index>=0 ? levels[index] : 0)) {
+                for (NSUInteger i=0;i<variants.count;i++) {
+                    FBPDownloadVariant *v=variants[i];
+                    if (v.tier==FBPDownloadVariantTierProgressive &&
+                        [v.title isEqual:FBPL(@"download.quality.progressive.hd")]) {
+                        index=(int)i; break;
+                    }
+                }
+            }
+            if (index >= 0) chosen(K37DirectVariant(variants[(NSUInteger)index],refresh));
+            else chosen(K37DirectVariant(target <= 480 ? variants.lastObject : variants.firstObject,refresh)); // HD/SD only
             return;
         }
         // "Fast" prefers a ready-to-save file, then a mux over a full conversion.
@@ -771,7 +790,7 @@ void FBPDownloadPresentPicker(NSArray<FBPDownloadVariant *> *variants,
                 }
             }
         }
-        chosen(direct);
+        chosen(K37DirectVariant(direct,refresh));
         return;
     }
 

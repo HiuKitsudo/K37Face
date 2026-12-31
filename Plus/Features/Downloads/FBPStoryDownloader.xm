@@ -7,6 +7,9 @@
 #import "FBPDashDownload.h"
 #import "FBPDownloadStore.h"
 #import "FBPPhotoSave.h"
+#import "FK3VNL10n.h"
+#import <AVFoundation/AVFoundation.h>
+extern "C" NSArray<FBPDownloadVariant *> *K37VariantsForStory(id, NSString **);
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <Photos/Photos.h>
@@ -51,34 +54,8 @@ static FBPDashDownload *gStoryDashDownload = nil;
 static const NSInteger kFBPStoryDownloadTag = 0x53444C31; // SDL1
 static const NSInteger kFBPStoryProgressTag = 0x53445031; // SDP1
 
-static NSString *FBPStoryLogPath(void) {
-    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                           NSUserDomainMask,
-                                                           YES) firstObject];
-    return [docs stringByAppendingPathComponent:@"FBP-StoryDownload.txt"];
-}
-
-static void FBPStoryLog(NSString *format, ...) {
-    va_list args;
-    va_start(args, format);
-    NSString *msg = [[NSString alloc] initWithFormat:format arguments:args];
-    va_end(args);
-
-    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [NSDate date], msg];
-    NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
-    NSString *path = FBPStoryLogPath();
-
-    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
-        [data writeToFile:path atomically:YES];
-        return;
-    }
-
-    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (!fh) return;
-    [fh seekToEndOfFile];
-    [fh writeData:data];
-    [fh closeFile];
-}
+// Signed CDN URLs can carry access parameters. Do not persist them.
+static void FBPStoryLog(NSString *format, ...) { (void)format; }
 
 static Method FBPStoryObjectGetterMethod(id obj, NSString *name) {
     if (!obj || !name.length) return NULL;
@@ -117,9 +94,9 @@ static BOOL FBPStoryDownloaderEnabled(void) {
 
 static void FBPStoryHideButton(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        gStoryDownloadButton.hidden = YES;
-        gStoryDownloadButton.userInteractionEnabled = NO;
-        gStoryProgress.hidden = YES;
+        if (FBPStoryDownloaderEnabled()) return;
+        gStoryDownloadButton.hidden=YES; gStoryDownloadButton.userInteractionEnabled=NO;
+        gStoryProgress.hidden=YES;
     });
 }
 
@@ -217,10 +194,11 @@ static void FBPStorySaveToPhotos(NSURL *fileURL,
 
         [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
 
+        success=success && assetIdentifier.length>0;
         if (success) {
             [FBPDownloadStore.shared job:job didFinishWithAssetIdentifier:assetIdentifier];
         } else {
-            [FBPDownloadStore.shared job:job didFailWithError:error];
+            [FBPDownloadStore.shared job:job didFailWithError:error ?: [NSError errorWithDomain:@"K37Face.Photos" code:2 userInfo:@{NSLocalizedDescriptionKey:FBPL(@"download.error.unknown")}]];
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -329,7 +307,7 @@ didFinishDownloadingToURL:(NSURL *)location {
 
     NSString *extension = self.isVideo ? @"mp4" : @"jpg";
     NSString *tmpName = [NSString stringWithFormat:@"FBP-Story-%@-%@.%@",
-                         gStoryVideoID ?: (self.isVideo ? @"video" : @"photo"),
+                         self.isVideo ? @"video" : @"photo",
                          NSUUID.UUID.UUIDString,
                          extension];
     NSString *dst = [NSTemporaryDirectory() stringByAppendingPathComponent:tmpName];
@@ -508,7 +486,7 @@ static void FBPStoryStartDashDownload(FBPDownloadVariant *variant,
     // Photos ends up with is indistinguishable from one saved before the DASH
     // tier existed.
     NSString *tmpName = [NSString stringWithFormat:@"FBP-Story-%@-%@.mp4",
-                         gStoryVideoID ?: @"video", NSUUID.UUID.UUIDString];
+                         @"video", NSUUID.UUID.UUIDString];
     NSURL *output = [NSURL fileURLWithPath:
         [NSTemporaryDirectory() stringByAppendingPathComponent:tmpName]];
 
@@ -591,7 +569,7 @@ static void FBPStoryStartDashDownload(FBPDownloadVariant *variant,
 /// retrying, and the two paths below attach to it.
 static void FBPStoryBeginDownload(FBPDownloadVariant *variant,
                                   FBPDownloadJob *existing,
-                                  BOOL isVideo) {
+                                  BOOL isVideo, FBPDownloadVariantRefresher refresh) {
     if (!variant.url) return;
 
     FBPDownloadStore *store = FBPDownloadStore.shared;
@@ -607,16 +585,11 @@ static void FBPStoryBeginDownload(FBPDownloadVariant *variant,
                        needsConversion:variant.needsConversion
                          expectedBytes:variant.byteSize];
 
-        // Captures the variant and media type and nothing else, so the block the
-        // job keeps holds no session, task or temporary file, and does not read
-        // the globals, which by the time Retry is pressed describe a different
-        // story. It re-runs from the same URLs, which by then may have passed
-        // their `oe=` expiry — in which case it reports that, and the user taps
-        // download on the story itself.
+        // Keep the chosen quality, and refresh both links only for the same Story.
         FBPDownloadVariant *retryVariant = variant;
         BOOL retryIsVideo = isVideo;
         [store setRetryWork:^(FBPDownloadJob *retried) {
-            FBPStoryBeginDownload(retryVariant, retried, retryIsVideo);
+            FBPStoryBeginDownload(K37RenewVariant(retryVariant,refresh), retried, retryIsVideo, nil);
         } forJob:job];
     }
 
@@ -631,6 +604,112 @@ static void FBPStoryBeginDownload(FBPDownloadVariant *variant,
         FBPStoryStartDownload(variant.url, job, isRetry, isVideo);
     }
 }
+
+static NSInteger K37StoryRank(FBPDownloadVariant *v) {
+    if ([v.title isEqual:FBPL(@"download.quality.progressive.hd")]) return 720;
+    if ([v.title isEqual:FBPL(@"download.quality.progressive.sd")]) return 1;
+    NSInteger label=v.title.integerValue;
+    return label>=100 && label<=8192 && [v.title.lowercaseString containsString:@"p"] ? label : MAX(2,v.pixelHeight);
+}
+
+// Only look at media belonging to the visible Story. Never fall back to a
+// global list of recently played feed videos or construct another CDN URL.
+static NSUInteger storyEpoch;
+static __weak id storyInfo;
+static __weak id storyBoundItem;
+static BOOL K37StoryOnScreen(UIViewController *vc, UIView *media) {
+    if (!FBPStoryControllerVisible(vc) || !media.window || media.window!=vc.view.window ||
+        ![media isDescendantOfView:vc.view]) return NO;
+    for (UIView *v=media; v && v!=vc.view; v=v.superview) if (v.hidden || v.alpha<.05) return NO;
+    CGRect box=[media convertRect:media.bounds toView:media.window];
+    CGRect area=CGRectIntersection(box,media.window.bounds);
+    return !CGRectIsEmpty(area) && area.size.width>box.size.width*.45 && area.size.height>box.size.height*.35;
+}
+static BOOL K37VideoView(UIView *view) {
+    NSString *type=NSStringFromClass(view.class);
+    if ([type containsString:@"PhotoView"]) return NO;
+    Class video=objc_getClass("FBSnacksNewVideoView");
+    return (video && [view isKindOfClass:video]) ||
+        (([type containsString:@"Snacks"] || [type containsString:@"Story"]) &&
+         ([type containsString:@"VideoView"] || [type containsString:@"VideoPlayer"] ||
+          FBPStoryObjectGetterMethod(view,@"playbackController")));
+}
+static id K37PlaybackForStory(UIView *view) {
+    return FBPStoryObjectGetter(view,@"playbackController") ?: FBPStoryObjectGetter(view,@"videoPlaybackController")
+        ?: FBPStoryObjectGetter(view,@"activePlaybackController");
+}
+static id K37CurrentStoryItem(id playback, UIView *view) {
+    return FBPStoryObjectGetter(playback,@"currentVideoPlaybackItem") ?: FBPStoryObjectGetter(playback,@"videoPlaybackItem")
+        ?: FBPStoryObjectGetter(view,@"videoPlaybackItem") ?: FBPStoryObjectGetter(playback,@"currentItem");
+}
+static NSURL *K37StoryURL(id value) {
+    NSURL *url=[value isKindOfClass:NSURL.class] ? value :
+        ([value isKindOfClass:NSString.class] ? [NSURL URLWithString:value] : nil);
+    if (!url.host.length || ![@[@"http",@"https"] containsObject:url.scheme.lowercaseString] ||
+        [@[@"m3u8",@"mpd",@"jpg",@"jpeg",@"png",@"webp",@"m4s"] containsObject:url.pathExtension.lowercaseString]) return nil;
+    return url;
+}
+static NSArray<FBPDownloadVariant *> *K37StoryLadder(UIView *view, id playback, id item, NSString **outID) {
+    NSMutableArray<FBPDownloadVariant *> *all=[NSMutableArray array];
+    NSMutableSet *urls=[NSMutableSet set];
+    NSMutableSet *rungs=[NSMutableSet set];
+    NSString *identifier=nil;
+    id info=storyInfo;
+    NSHashTable *visited=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    for (id node in @[item ?: NSNull.null,FBPStoryObjectGetter(item,@"video") ?: NSNull.null,
+                      FBPStoryObjectGetter(view,@"videoPlaybackItem") ?: NSNull.null,
+                      FBPStoryObjectGetter(info,@"videoPlaybackItem") ?: NSNull.null,
+                      view, playback ?: NSNull.null]) {
+        if (node==NSNull.null || [visited containsObject:node]) continue;
+        [visited addObject:node];
+        NSString *vid=nil;
+        NSArray *found=K37VariantsForStory(node,&vid);
+        if (identifier.length && vid.length && ![identifier isEqual:vid]) continue;
+        if (!identifier.length && vid.length) identifier=vid;
+        for (FBPDownloadVariant *v in found) {
+            if (!K37StoryURL(v.url) || [urls containsObject:v.url.absoluteString] || [rungs containsObject:v.title]) continue;
+            [urls addObject:v.url.absoluteString]; [rungs addObject:v.title]; [all addObject:v];
+        }
+    }
+    if (outID) *outID=identifier;
+    if (!all.count) {
+        AVPlayerItem *native=[item isKindOfClass:AVPlayerItem.class] ? item : nil;
+        AVPlayer *player=FBPStoryObjectGetter(playback,@"player");
+        if (!native && [player isKindOfClass:AVPlayer.class]) native=player.currentItem;
+        NSURL *url=[native.asset isKindOfClass:AVURLAsset.class] ? ((AVURLAsset *)native.asset).URL : nil;
+        url=K37StoryURL(url) ?: K37StoryURL(FBPStoryObjectGetter(item,@"playbackURL")) ?:
+            K37StoryURL(FBPStoryObjectGetter(view,@"videoURL"));
+        if (url) return FBPDownloadSingleVariant(url,nil);
+    }
+    [all sortUsingComparator:^NSComparisonResult(FBPDownloadVariant *a,FBPDownloadVariant *b) {
+        NSInteger left=K37StoryRank(a),right=K37StoryRank(b);
+        if (left==right) return NSOrderedSame;
+        return left>right ? NSOrderedAscending : NSOrderedDescending;
+    }];
+    return all.copy;
+}
+static NSArray *K37RefreshStory(UIViewController *vc,UIView *view,NSUInteger epoch) {
+    if (epoch!=storyEpoch || vc!=gStoryController || view!=gStoryMediaView ||
+        !K37StoryOnScreen(vc,view) || !FBPStoryDownloaderEnabled()) return nil;
+    id playback=K37PlaybackForStory(view);
+    id item=K37CurrentStoryItem(playback,view);
+    NSString *identifier=nil;
+    NSArray *variants=K37StoryLadder(view,playback,item,&identifier);
+    if (gStoryVideoID.length && identifier.length && ![gStoryVideoID isEqual:identifier]) return nil;
+    if (gStoryVideoID.length && !identifier.length && (!item || item!=storyBoundItem)) return nil;
+    if ((!identifier.length || !gStoryVideoID.length) && storyBoundItem && item && item!=storyBoundItem) return nil;
+    if (variants.count) {
+        if (item) storyBoundItem=item;
+        if (identifier.length) gStoryVideoID=identifier.copy;
+        gStoryVariants=variants;
+        id title=FBPStoryObjectGetter(item,@"title");
+        if ([title isKindOfClass:NSString.class]) gStoryMediaTitle=[title copy];
+        id thumb=FBPStoryObjectGetter(item,@"thumbnailURL");
+        if ([thumb isKindOfClass:NSURL.class]) gStoryThumbnailURL=[thumb copy];
+    }
+    return variants;
+}
+
 
 @interface FBPStoryDownloadTarget : NSObject
 + (instancetype)shared;
@@ -655,71 +734,45 @@ static void FBPStoryBeginDownload(FBPDownloadVariant *variant,
         return;
     }
 
-    NSArray<FBPDownloadVariant *> *variants = gStoryVariants;
-
-    // Re-resolve at tap time. Story playback URLs are signed and carry a short
-    // `oe=` expiry, and the picker sheet can stay open as long as the user takes
-    // to choose, so the list read at the tap is the only one worth trusting.
-    // Used only when it produces something; otherwise the captured list stands.
-    //
-    // Only video stories can be re-resolved — a photo story's single URL comes
-    // from the controller's -_getMediaUrl and has no playback item behind it.
-    id playbackController = nil;
-    id item = nil;
-
-    if (gStoryMediaIsVideo && gStoryMediaView) {
-        playbackController = FBPStoryObjectGetter(gStoryMediaView, @"playbackController");
-        FBPDownloadSource *live =
-            FBPDownloadSourceFromPlaybackController(playbackController);
-        item = live.item;
-        if (live.variants.count > 0) {
-            variants = live.variants;
-            gStoryVariants = live.variants;
-            if (live.videoID.length > 0) gStoryVideoID = [live.videoID copy];
+    UIViewController *owner=gStoryController;
+    UIView *media=gStoryMediaView;
+    const NSUInteger epoch=storyEpoch;
+    const BOOL video=gStoryMediaIsVideo;
+    if (sender!=gStoryDownloadButton || !K37StoryOnScreen(owner,media) || gStoryDownloading || !FBPStoryDownloaderEnabled()) return;
+    NSArray<FBPDownloadVariant *> *variants=gStoryVariants;
+    if (video) {
+        NSArray *live=K37RefreshStory(owner,media,epoch);
+        id current=K37CurrentStoryItem(K37PlaybackForStory(media),media);
+        if (live.count) variants=live;
+        else if (!current || current!=storyBoundItem) variants=nil;
+    }
+    if (!variants.count) { FBPShowStoryMessage(FK3VNL(@"kp_story")); return; }
+    NSString *videoID=gStoryVideoID.copy;
+    __weak id boundAtTap=storyBoundItem;
+    __weak UIView *weakMedia=media;
+    __weak UIViewController *weakOwner=owner;
+    FBPDownloadVariantRefresher refresh=^NSArray<FBPDownloadVariant *> *{
+        if (!video || epoch!=storyEpoch || (videoID.length && ![videoID isEqual:gStoryVideoID])) return nil;
+        UIView *surface=weakMedia;
+        if (!surface || (!videoID.length && (!boundAtTap ||
+            boundAtTap!=K37CurrentStoryItem(K37PlaybackForStory(surface),surface)))) return nil;
+        NSArray *updated=K37RefreshStory(weakOwner,surface,epoch);
+        if (videoID.length && ![videoID isEqual:gStoryVideoID]) return nil;
+        return updated;
+    };
+    FBPDownloadPresentPicker(variants,owner,sender,refresh,^(FBPDownloadVariant *variant) {
+        if (epoch!=storyEpoch || !weakMedia || weakMedia!=gStoryMediaView || weakOwner!=gStoryController ||
+            (videoID.length && ![videoID isEqual:gStoryVideoID]) || !FBPStoryDownloaderEnabled()) {
+            FBPShowStoryMessage(FK3VNL(@"kp_story")); return;
         }
-    }
-
-    if (variants.count == 0) {
-        FBPStoryLog(@"tap with nothing downloadable captured");
-        return;
-    }
-
-    // Diagnostic (off by default, free when off).
-    FBPDownloadLogQualities(item, playbackController, variants);
-
-    // And again on the pick, for the same expiry reason: the tap-time read is
-    // already stale by the time a studied sheet is dismissed. Video stories
-    // only. A typed variable rather than an inline ternary: this file compiles
-    // as Objective-C++, where `cond ? block : nil` cannot be reconciled with
-    // nullptr.
-    FBPDownloadVariantRefresher storyRefresh = nil;
-    if (gStoryMediaIsVideo && gStoryMediaView != nil) {
-        storyRefresh = ^NSArray<FBPDownloadVariant *> *{
-            id view = gStoryMediaView;
-            if (!gStoryMediaIsVideo || !view) return nil;
-            id controller = FBPStoryObjectGetter(view, @"playbackController");
-            return FBPDownloadSourceFromPlaybackController(controller).variants;
-        };
-    }
-
-    FBPDownloadPresentPicker(
-        variants,
-        gStoryController,
-        sender,
-        storyRefresh,
-        ^(FBPDownloadVariant *variant) {
-            // One entry point, which registers the job with the download manager
-            // before routing to the single-file or two-stream path. The media
-            // type is read here, at the tap, and travels with the job.
-            FBPStoryBeginDownload(variant, nil, gStoryMediaIsVideo);
-        }
-    );
+        FBPStoryBeginDownload(variant,nil,video,video ? refresh : (FBPDownloadVariantRefresher)nil);
+    });
 }
 @end
 
 static void FBPStoryInstallOrUpdateButton(UIViewController *vc) {
     if (!FBPStoryDownloaderEnabled()) { FBPStoryHideButton(); return; }
-    if (!vc || !FBPStoryControllerVisible(vc) || gStoryVariants.count == 0) return;
+    if (!vc || vc!=gStoryController || !K37StoryOnScreen(vc,gStoryMediaView) || (!gStoryMediaIsVideo && !gStoryVariants.count)) return;
 
     UIView *host = vc.view;
     if (!host) return;
@@ -768,6 +821,7 @@ static void FBPStoryInstallOrUpdateButton(UIViewController *vc) {
     [host bringSubviewToFront:progress];
 
     button.hidden = NO;
+    button.userInteractionEnabled = YES;
     // A running two-stream save keeps the button live: it is that download's
     // stop control for as long as it lasts, including across a layout pass from
     // the next story starting to play.
@@ -780,34 +834,25 @@ static void FBPStoryInstallOrUpdateButton(UIViewController *vc) {
     if (gStoryDashDownload) FBPStorySetStopGlyph(YES);
 }
 
-static void FBPStoryCaptureCurrentVideo(id controller, id mediaView) {
-    Class videoClass = objc_getClass("FBSnacksNewVideoView");
-    if (!videoClass || !mediaView || ![mediaView isKindOfClass:videoClass]) return;
-
-    // The HD/SD longhand that used to live here is gone: both download surfaces
-    // go through the one resolver in FBPDownloadVariants.m, so Stories gets the
-    // quality picker for free and a new format is taught once.
-    id playbackController = FBPStoryObjectGetter(mediaView, @"playbackController");
-    FBPDownloadSource *source =
-        FBPDownloadSourceFromPlaybackController(playbackController);
-    if (source.variants.count == 0) return;
-
-    gStoryController = controller;
-    gStoryMediaView = mediaView;
-    gStoryMediaIsVideo = YES;
-    gStoryVariants = source.variants;
-    gStoryVideoID = [source.videoID copy];
-    gStoryMediaTitle = [source.mediaTitle copy];
-    gStoryThumbnailURL = [source.thumbnailURL copy];
-
-    FBPStoryLog(@"captured videoID=%@ variants=%lu best=%@", gStoryVideoID,
-                (unsigned long)source.variants.count,
-                source.variants.firstObject.url.absoluteString);
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        FBPStoryInstallOrUpdateButton((UIViewController *)controller);
+static void K37AwaitStory(UIViewController *vc,UIView *mediaView,NSUInteger epoch,NSUInteger attempt) {
+    if (epoch!=storyEpoch || !mediaView || !vc || !FBPStoryDownloaderEnabled()) return;
+    BOOL visible=K37StoryOnScreen(vc,mediaView);
+    if (visible && K37RefreshStory(vc,mediaView,epoch).count) {
+        FBPStoryInstallOrUpdateButton(vc);
+        return;
+    }
+    static const unsigned delays[]={100,220,420,780,1300,2200};
+    if (attempt>=sizeof(delays)/sizeof(delays[0])) {
+        if (visible) FBPStoryInstallOrUpdateButton(vc);
+        return;
+    }
+    __weak UIView *weakView=mediaView;
+    __weak UIViewController *weakOwner=vc;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delays[attempt]*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        K37AwaitStory(weakOwner,weakView,epoch,attempt+1);
     });
 }
+
 
 static void FBPStoryCaptureCurrentPhoto(id controller, id mediaView) {
     Class photoClass = objc_getClass("FBSnacksPhotoView");
@@ -844,24 +889,64 @@ static void FBPStoryCaptureCurrentPhoto(id controller, id mediaView) {
     });
 }
 
+static void K37BindStory(UIViewController *vc,UIView *view,id info) {
+    if (!FBPStoryDownloaderEnabled() || ![vc isKindOfClass:UIViewController.class] || ![view isKindOfClass:UIView.class]) return;
+    if (gStoryController && gStoryController!=vc && K37StoryOnScreen(gStoryController,gStoryMediaView) &&
+        !K37StoryOnScreen(vc,view)) return;
+    ++storyEpoch;
+    gStoryDownloadButton.hidden=YES; gStoryProgress.hidden=YES;
+    gStoryVariants=nil; gStoryMediaTitle=nil; gStoryThumbnailURL=nil; gStoryVideoID=nil;
+    storyBoundItem=nil; storyInfo=info;
+    gStoryController=vc; gStoryMediaView=view;
+    gStoryMediaIsVideo=K37VideoView(view);
+    if (gStoryMediaIsVideo) K37AwaitStory(vc,view,storyEpoch,0);
+    else FBPStoryCaptureCurrentPhoto(vc,view);
+}
 static void FBPStoryDidStartPlayingHook(id self, SEL _cmd, id mediaView, id info) {
     FBPTraceFire("downloads.story.didStartPlaying");
-    if (gOrigStoryDidStartPlaying)
-        gOrigStoryDidStartPlaying(self, _cmd, mediaView, info);
-
-    if (!FBPStoryDownloaderEnabled()) {
-        FBPStoryHideButton();
-        return;
-    }
-
-    Class videoClass = objc_getClass("FBSnacksNewVideoView");
-    if (videoClass && mediaView && [mediaView isKindOfClass:videoClass]) {
-        FBPStoryCaptureCurrentVideo(self, mediaView);
-        return;
-    }
-
-    FBPStoryCaptureCurrentPhoto(self, mediaView);
+    if (gOrigStoryDidStartPlaying) gOrigStoryDidStartPlaying(self, _cmd, mediaView, info);
+    if (!FBPStoryDownloaderEnabled()) { FBPStoryHideButton(); return; }
+    dispatch_async(dispatch_get_main_queue(),^{ K37BindStory(self,mediaView,info); });
 }
+// Some profile Stories never call the playback delegate. Fall back only to
+// a visible Story video within the current bucket, after its layout settles.
+void K37StoryLayout(UIViewController *vc) {
+    if (!FBPStoryDownloaderEnabled() || !vc.viewIfLoaded.window || !FBPStoryControllerVisible(vc)) return;
+    if (gStoryController==vc && !K37StoryOnScreen(vc,gStoryMediaView)) gStoryDownloadButton.hidden=YES;
+    if (vc==gStoryController && K37StoryOnScreen(vc,gStoryMediaView) && !gStoryMediaIsVideo && gStoryVariants.count) {
+        if (gStoryDownloadButton.hidden || gStoryDownloadButton.superview!=vc.view) FBPStoryInstallOrUpdateButton(vc);
+        return;
+    }
+    if (vc==gStoryController && K37StoryOnScreen(vc,gStoryMediaView) && gStoryMediaIsVideo) {
+        id now=K37CurrentStoryItem(K37PlaybackForStory(gStoryMediaView),gStoryMediaView);
+        NSString *newID=now!=storyBoundItem ? FBPStoryObjectGetter(now,@"videoID") : nil;
+        BOOL sameID=gStoryVideoID.length && [newID isKindOfClass:NSString.class] && [newID isEqual:gStoryVideoID];
+        if (storyBoundItem && now && now!=storyBoundItem && !sameID) {
+            K37BindStory(vc,gStoryMediaView,nil);
+        } else if (gStoryVariants.count && (gStoryDownloadButton.hidden || gStoryDownloadButton.superview!=vc.view)) {
+            FBPStoryInstallOrUpdateButton(vc);
+        }
+        return;
+    }
+    CGRect bounds=[vc.view convertRect:vc.view.bounds toView:vc.view.window];
+    if (!CGRectContainsPoint(bounds,CGPointMake(CGRectGetMidX(vc.view.window.bounds),CGRectGetMidY(vc.view.window.bounds)))) return;
+    static char scanKey;
+    CFTimeInterval now=CACurrentMediaTime();
+    if ([objc_getAssociatedObject(vc,&scanKey) doubleValue]+.35>now) return;
+    objc_setAssociatedObject(vc,&scanKey,@(now),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:vc.view];
+    for (NSUInteger i=0;i<queue.count && i<300;i++) {
+        UIView *node=queue[i];
+        if (node.hidden || node.alpha<.05) continue;
+        if (node.bounds.size.width>=vc.view.bounds.size.width*.55 && K37VideoView(node) &&
+            K37StoryOnScreen(vc,node) && K37PlaybackForStory(node)) {
+            K37BindStory(vc,node,nil); return;
+        }
+        if (queue.count<300) [queue addObjectsFromArray:node.subviews];
+    }
+}
+
+
 
 static void FBPInstallStoryDownloader(void) {
     if (gStoryHookInstalled) return;

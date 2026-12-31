@@ -1,6 +1,8 @@
+#import "LEMSeason.h"
 #import "FBPPrefs.h"
 #import <objc/message.h>
 #import "FBPlus.h"
+#import "FK19Policy.h"
 #import "FBPHeaders.h"
 #import "FK3VNSettingsViewController.h"
 #import <objc/runtime.h>
@@ -8,11 +10,60 @@
 #pragma mark - Settings gesture
 
 @interface FBPSettingsGesture : UILongPressGestureRecognizer
+@property(nonatomic,weak) UIView *wordmark;
+@property(nonatomic) BOOL wordmarkOnly;
 @end
 @implementation FBPSettingsGesture
 @end
 
-@interface FBPSettingsTarget : NSObject
+static BOOL K37GestureFromLEM(Class cls) {
+    const char *path=class_getImageName(cls);
+    if (!path) return NO;
+    static const char *markers[]={"LEMMenuHome","LEMThemeController","LEMAnalysisController"};
+    for (const char *marker : markers) {
+        Class candidate=objc_lookUpClass(marker);
+        const char *other=candidate ? class_getImageName(candidate) : NULL;
+        if (other && strcmp(path,other)==0) return YES;
+    }
+    return NO;
+}
+
+static BOOL K37RelatedViews(UIView *left,UIView *right) {
+    return left && right && left.window && left.window==right.window &&
+        (left==right || [left isDescendantOfView:right] || [right isDescendantOfView:left]);
+}
+
+static K37PressOrder K37CompetingPress(UIGestureRecognizer *ours,UIGestureRecognizer *other) {
+    if (!other.enabled || ![other isKindOfClass:UILongPressGestureRecognizer.class] ||
+        [other isKindOfClass:FBPSettingsGesture.class] || !K37RelatedViews(ours.view,other.view))
+        return K37PressUnrelated;
+    UILongPressGestureRecognizer *press=(UILongPressGestureRecognizer *)other;
+    BOOL singleHold=press.numberOfTouchesRequired==1 && press.numberOfTapsRequired==0;
+    Class cls=object_getClass(press);
+    const char *name=class_getName(cls);
+    if (!strcmp(name,"FBPSettingsGesture"))
+        return K37MenuPriority(name,K37GestureFromLEM(cls),false,singleHold);
+
+    // Do not change the system's context-menu, drag, edit or accessibility gestures.
+    BOOL plain=cls==UILongPressGestureRecognizer.class;
+    NSString *type=NSStringFromClass(cls);
+    if (!plain && ([type hasPrefix:@"_UI"] || [type hasPrefix:@"UI"] ||
+                   [type hasPrefix:@"_FB"] || [type containsString:@"ContextMenu"]))
+        return K37PressUnrelated;
+    NSString *label=[NSString stringWithFormat:@"%@ %@",type,press.name ?: @""];
+    BOOL named=[label localizedCaseInsensitiveContainsString:@"settings"] ||
+        [label localizedCaseInsensitiveContainsString:@"preferences"] ||
+        [label localizedCaseInsensitiveContainsString:@"tweak"] ||
+        [label localizedCaseInsensitiveContainsString:@"menugesture"] ||
+        [label localizedCaseInsensitiveContainsString:@"menupress"];
+    // A plain recognizer has no owner metadata. Only match a non-cancelling
+    // shortcut on the same target or an actual tab in the bar, never a window.
+    BOOL onTab=[NSStringFromClass(other.view.class) containsString:@"TabBar"];
+    BOOL shortcut=(other.view==ours.view || onTab) && !other.cancelsTouchesInView;
+    return K37MenuPriority(name,false,named || shortcut,singleHold);
+}
+
+@interface FBPSettingsTarget : NSObject <UIGestureRecognizerDelegate>
 @end
 
 @implementation FBPSettingsTarget
@@ -24,35 +75,72 @@
     return shared;
 }
 
+// Set failure dependencies per touch, so a tweak loading later participates
+// without modifying any outside recognizer or relying on add order.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)ours
+        shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)other {
+    return K37CompetingPress(ours,other)==K37PressPlusFirst;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)ours
+        shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
+    return K37CompetingPress(ours,other)==K37PressMenuFirst;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+    FBPSettingsGesture *press=(FBPSettingsGesture *)gesture;
+    if (!press.view.window || touch.window!=press.view.window || !touch.view) return NO;
+    if (press.wordmarkOnly) {
+        UIView *logo=press.wordmark;
+        if (!logo || logo.hidden || logo.alpha<.05 || !K37RelatedViews(logo,press.view) ||
+            !CGRectContainsPoint(CGRectInset(logo.bounds,-5,-5),[touch locationInView:logo])) return NO;
+    }
+    // A tab item can lay out before its bar. Let the nearest K37 recognizer
+    // own that touch rather than firing both on nested surfaces.
+    for (UIView *v=touch.view; v && v!=press.view; v=v.superview) {
+        for (UIGestureRecognizer *child in v.gestureRecognizers) {
+            if (child.enabled && [child isKindOfClass:FBPSettingsGesture.class] &&
+                !((FBPSettingsGesture *)child).wordmarkOnly) return NO;
+        }
+    }
+    return YES;
+}
+
 - (void)handleLongPress:(UILongPressGestureRecognizer *)recognizer {
     if (recognizer.state != UIGestureRecognizerStateBegan || !recognizer.view.window) return;
-
+    UIViewController *root=recognizer.view.window.rootViewController;
+    if (!root || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) return;
     UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc]
         initWithStyle:UIImpactFeedbackStyleMedium];
     [feedback impactOccurred];
-
-    [FK3VNSettingsViewController presentFromViewController:
-        recognizer.view.window.rootViewController];
+    [FK3VNSettingsViewController presentFromViewController:root];
 }
 
 @end
 
-/// Long press on any tab opens settings — the tweak has no home screen icon, so
-/// this is the only always-available entry point.
-static void FBPAttachSettingsGesture(UIView *view) {
+static FBPSettingsGesture *K37AttachedMenu(UIView *view) {
+    for (UIGestureRecognizer *rec in view.gestureRecognizers)
+        if ([rec isKindOfClass:FBPSettingsGesture.class]) return (FBPSettingsGesture *)rec;
+    return nil;
+}
+
+static void FBPAttachSettingsGesture(UIView *view, UIView *logo=nil) {
     if (!view || ![view isKindOfClass:UIView.class]) return;
-    for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
-        if ([recognizer isKindOfClass:FBPSettingsGesture.class]) return;
+    FBPSettingsGesture *gesture=K37AttachedMenu(view);
+    if (!gesture) {
+        for (UIView *parent=view.superview; parent; parent=parent.superview) {
+            FBPSettingsGesture *above=K37AttachedMenu(parent);
+            if (above && above.enabled && !above.wordmarkOnly) return;
+        }
+        gesture=[[FBPSettingsGesture alloc] initWithTarget:FBPSettingsTarget.shared action:@selector(handleLongPress:)];
+        gesture.minimumPressDuration = 0.5;
+        gesture.cancelsTouchesInView = NO;
+        gesture.delegate=FBPSettingsTarget.shared;
+        gesture.name=@"com.kitsudo.K37Face.menu";
+        [view addGestureRecognizer:gesture];
     }
-    for (UIView *parent=view.superview; parent; parent=parent.superview)
-        for (UIGestureRecognizer *r in parent.gestureRecognizers)
-            if ([r isKindOfClass:FBPSettingsGesture.class]) return;
-    FBPSettingsGesture *gesture =
-        [[FBPSettingsGesture alloc] initWithTarget:FBPSettingsTarget.shared
-                                            action:@selector(handleLongPress:)];
-    gesture.minimumPressDuration = 0.5;
-    gesture.cancelsTouchesInView = NO;
-    [view addGestureRecognizer:gesture];
+    gesture.wordmarkOnly=logo!=nil;
+    gesture.wordmark=logo;
 }
 
 #pragma mark - Facebook settings button
@@ -118,7 +206,12 @@ static CFAbsoluteTime gFBPWordmarkSearchedAt = 0;
 static void FBPAttachWordmarkGesture(UIView *bar) {
     if (!bar) return;
     UIView *attached = gFBPWordmarkTarget;
-    if (attached && attached.window && attached.window == bar.window) return;
+    if (attached && attached.window && attached.window == bar.window) {
+        FBPSettingsGesture *existing=K37AttachedMenu(attached);
+        UIView *mark=existing.wordmark;
+        if (existing.enabled && mark && !mark.hidden && mark.alpha>.05 &&
+            K37RelatedViews(mark,attached)) return;
+    }
 
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (now - gFBPWordmarkSearchedAt < 1.0) return;
@@ -140,7 +233,7 @@ static void FBPAttachWordmarkGesture(UIView *bar) {
     // to the wordmark. Fall back to the image view itself if it has no superview.
     UIView *target = logo.userInteractionEnabled ? logo : (logo.superview ?: logo);
     target.userInteractionEnabled = YES;
-    FBPAttachSettingsGesture(target);
+    FBPAttachSettingsGesture(target,logo);
     gFBPWordmarkTarget = target;
 }
 
@@ -224,6 +317,7 @@ static void FBPApplyTabBarGlass(UIView *bar) {
     %orig;
     FBPAttachSettingsGesture((UIView *)self);
     FBPApplyTabBarGlass((UIView *)self);
+    K37ThemeTab((UIView *)self);
 }
 %end
 %end
@@ -233,6 +327,7 @@ static void FBPApplyTabBarGlass(UIView *bar) {
 - (void)layoutSubviews {
     %orig;
     FBPAttachSettingsGesture((UIView *)self);
+    K37ThemeTab((UIView *)self);
 }
 %end
 %end
@@ -252,6 +347,7 @@ static void FBPApplyTabBarGlass(UIView *bar) {
     %orig;
     FBPApplyTabBarGlass((UIView *)self);
     FBPAttachSettingsGesture((UIView *)self);
+    K37ThemeTab((UIView *)self);
 }
 %end
 %end
@@ -261,6 +357,7 @@ static void FBPApplyTabBarGlass(UIView *bar) {
 - (void)layoutSubviews {
     %orig;
     FBPAttachSettingsGesture((UIView *)self);
+    K37ThemeTab((UIView *)self);
 }
 %end
 %end

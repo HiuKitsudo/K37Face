@@ -5,6 +5,7 @@
 #import "FBPPrefs.h"
 
 #import <dlfcn.h>
+#import "K37StandaloneResources.h"
 
 #if __has_include(<rootless.h>) && !defined(FK3VN_ROOTHIDE) && !defined(FK3VN_STANDALONE)
 #import <rootless.h>
@@ -12,6 +13,7 @@
 
 static NSString *const kBundleName = @"FK3VNPlus.bundle";
 
+#ifndef FK3VN_STANDALONE
 /// The bundle ships beside the dylib in every packaging layout, so asking the
 /// loader where this code came from finds it whatever the jailbreak root is
 /// called. A roothide root is named afresh on each jailbreak, so no path baked
@@ -32,16 +34,17 @@ static NSString *FBPBundleBesideCode(void) {
     }
     return nil;
 }
+#endif
 
 @implementation NSBundle (FBPlus)
 
 + (NSBundle *)fk3vn_fbp_resourceBundle {
-#ifdef FK3VN_STANDALONE
-    return NSBundle.mainBundle;
-#endif
     static NSBundle *bundle;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+#ifdef FK3VN_STANDALONE
+        bundle = K37StandaloneResources(kBundleName, @"com.kitsudo.fk3vnplus.resources");
+#else
         NSMutableArray<NSString *> *candidates = [NSMutableArray array];
 
         NSString *beside = FBPBundleBesideCode();
@@ -72,6 +75,7 @@ static NSString *FBPBundleBesideCode(void) {
             FBPLog(@"resource bundle not found — falling back to main bundle");
             bundle = NSBundle.mainBundle;
         }
+#endif
     });
     return bundle;
 }

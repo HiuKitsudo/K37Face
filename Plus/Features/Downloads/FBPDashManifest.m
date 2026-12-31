@@ -1,3 +1,4 @@
+#import "FK3VNQuality.h"
 // DASH MPD reader. See FBPDashManifest.h for intent and the short refusal list.
 //
 // Two readers. NSXMLParser first (NSXMLDocument does not exist on iOS), which
@@ -365,19 +366,17 @@ static BOOL FBPDashCodecsLookLikeAudio(NSString *codecs) {
 /// height, else whatever FBQualityLabel says. Dimensions lead because they are
 /// measured rather than asserted, and they rescue an unnamed rung.
 - (NSInteger)qualityRank {
-    if (_width > 0 && _height > 0) return MIN(_width, _height);
-    if (_height > 0) return _height;
-    return FBPDashRankFromQualityLabel(_qualityLabel);
+    return K37EncodedRank(_width, _height, FBPDashRankFromQualityLabel(_qualityLabel));
 }
 
-/// What goes in front of the user; FBQualityLabel leads, the opposite order to
-/// -qualityRank, because Meta's CRF ladder puts 480p, 540p, 640p and 720p rungs
-/// all at 1280x720: naming those from dimensions would print "720p" four times.
+// Match the Facebook-Plus display ladder. Different CRFs at the same encoded
+// resolution share one row. Keep a label when dimensions are unavailable.
 - (NSString *)displayLabel {
-    if (_qualityLabel.length > 0) return _qualityLabel;
-    NSInteger rank = self.qualityRank;
-    if (rank > 0) return [NSString stringWithFormat:@"%ldp", (long)rank];
-    return nil;
+    if (_width>0 || _height>0) {
+        NSInteger rank=self.qualityRank;
+        if (rank>0) return [NSString stringWithFormat:@"%ldp",(long)rank];
+    }
+    return _qualityLabel.length ? _qualityLabel : nil;
 }
 
 - (NSString *)description {
@@ -1086,21 +1085,15 @@ static NSRegularExpression *FBPDashExpression(NSString *pattern,
 
 /// One row per FBQualityLabel, highest bandwidth wins, H.264 wins a tie.
 ///
-/// Keyed on the label text, not on @height or -qualityRank: Meta encodes several
-/// CRFs per resolution, so that number collapses four rungs into one row.
+// Apply codec preference and bandwidth tie-breaks to each displayed resolution.
 static NSArray<FBPDashRepresentation *> *
 FBPDashDedupeVideo(NSArray<FBPDashRepresentation *> *candidates) {
     NSMutableDictionary<NSString *, FBPDashRepresentation *> *best =
         [NSMutableDictionary dictionaryWithCapacity:candidates.count];
 
     for (FBPDashRepresentation *candidate in candidates) {
-        // The label as written is the key, so two spellings of the same rung
-        // ("720p" twice, in an AVC and an HEVC AdaptationSet) collapse; an
-        // unlabelled rung keys on the rank its dimensions imply.
-        NSString *key = candidate.qualityLabel.length > 0
-            ? [@"q" stringByAppendingString:candidate.qualityLabel.lowercaseString]
-            : [NSString stringWithFormat:@"r%ld", (long)candidate.qualityRank];
-
+        NSString *key=candidate.displayLabel.lowercaseString;
+        if (!key.length) key=[NSString stringWithFormat:@"r%ld",(long)candidate.qualityRank];
         FBPDashRepresentation *incumbent = best[key];
         if (!incumbent) {
             best[key] = candidate;

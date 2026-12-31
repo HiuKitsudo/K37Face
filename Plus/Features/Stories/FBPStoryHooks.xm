@@ -1,3 +1,4 @@
+#import "K37Gallery.h"
 #import "FK3VNL10n.h"
 // Stories: incognito viewing, manual mark-as-seen, no auto-advance, and
 // removal of the tray at the top of News Feed.
@@ -415,11 +416,32 @@ static void FBPInstallStoryFallbackButton(UIViewController *controller) {
     FBPTraceFire("story.FBSnacksBucketViewController.viewDidLayoutSubviews");
     %orig;
     FBPInstallStoryFallbackButton(self);
+    extern void K37StoryLayout(UIViewController *);
+    K37StoryLayout((UIViewController *)self);
+    K37UpdateStoryHeart(self.view);
 }
 
 %end
 
 %end // FBPStoryFallback
+
+// The reply bar can be owned by the viewer rather than the current bucket.
+%group K37StoryViewer
+%hook FBSnacksViewerViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    K37UpdateStoryHeart(((UIViewController *)self).viewIfLoaded);
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    K37EndStoryHeart(((UIViewController *)self).viewIfLoaded);
+}
+- (void)viewDidLayoutSubviews {
+    %orig;
+    K37UpdateStoryHeart(((UIViewController *)self).viewIfLoaded);
+}
+%end
+%end
 
 #pragma mark - Stories tray (News Feed)
 
@@ -555,6 +577,10 @@ void FBPInitStoryHooks(void) {
 
     if (objc_getClass("FBSnacksBucketViewController")) {
         FBP_ONCE(gStoryFallback) { %init(FBPStoryFallback); }
+    }
+    Class viewer=objc_getClass("FBSnacksViewerViewController");
+    if (viewer && FBPClassIsKind(viewer,"UIViewController") && FBPFindMethod(viewer,@selector(viewDidLayoutSubviews))) {
+        FBP_ONCE(k37StoryViewer) { %init(K37StoryViewer); }
     }
 
     // The section components only exist once the feed stack is up, so these are

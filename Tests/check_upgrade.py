@@ -1,4 +1,4 @@
-"""Local checks for the 1.20.0 settings, upstream integrations and language tables."""
+"""Local checks for the 1.20.1 settings, upstream integrations and language tables."""
 import json, re
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
@@ -20,7 +20,7 @@ embedded=read('FK3VNEmbedded.inc')
 for tab in (root/'layout/Library/Application Support/FK3VN.bundle').glob('*.lproj/Localizable.strings'):
     pairs=re.findall(r'^"(\w+)" = (".*");$',tab.read_text('utf8'),re.M)
     values={k:json.loads(v) for k,v in pairs}
-    assert len(values)==len(pairs)==537
+    assert len(values)==len(pairs)==658
     if reference is None:reference=set(values)
     assert set(values)==reference
     sub=embedded.split('@"'+tab.parent.stem+'": @{',1)[1].split('            },',1)[0]
@@ -48,4 +48,4 @@ assert '[target confirmAndMarkAsSeen]' in read('FBPStoryHooks.xm')
 assert 'K37ActionReplaying' in read('FBPActionConfirm.mm') and 'K37ActionReplaying' in read('FBPConfirmHooks.xm')
 assert 'FBPDownloadItemIsBroadcastingNow' in read('FBPReelsDownloader.xm') and 'FBPDownloadItemIsBroadcastingNow' in read('FK3VNFeedVideo.xm')
 assert 'K37KeyMarketGroups' in read('FBPAdsHooks.xm') and 'K37KeyMarketPages' in read('FBPAdsHooks.xm')
-print('1.20.0 UI, settings groups, opt-ins, guards, 6 x 537 translations and embedded resources passed.')
+print('1.20.1 UI, settings groups, opt-ins, guards, 10 x 658 translations and embedded resources passed.')

@@ -1,9 +1,10 @@
+#import "K37Gallery.h"
 // One colour, or colours that change along the line, for all of Facebook's own words.
 //
 // Facebook draws text in three ways, and each hands its words over in one place: posts,
 // comments and buttons go through FBRichTextLayer, the profile and newer pages through a
 // FoATextKitContext, the rest through UILabel. Only plain words are coloured, the light
-// ones on a dark page or the dark ones on a light page: links, warnings and one's own name
+// ones on a dark page or the dark ones on a light page: warnings and one's own name
 // keep their colours, and so does pure white, which stands on buttons, photos and films.
 
 #import "FBPlus.h"
@@ -26,6 +27,9 @@
 static NSString *gMode;  // nil: off
 static UIColor *gOwn;
 static BOOL gPainting;
+static BOOL k37Blue;
+static NSUInteger k37Palette;
+static inline BOOL k37PaintText(void) { return gMode!=nil || k37Blue; }
 static NSAttributedStringKey const kOriginal = @"LEMTextOriginal"; // UIColor: Facebook's
 static const void *kLabelOriginal = &kLabelOriginal;
 
@@ -38,6 +42,10 @@ static BOOL lemReadPrefs(void) {
     if (hex.length == 6) [[NSScanner scannerWithString:hex] scanHexInt:&rgb];
     UIColor *own = [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
     BOOL other = !(mode == gMode || [mode isEqualToString:gMode]) || ([mode isEqualToString:@"custom"] && ![own isEqual:gOwn]);
+    BOOL sync=K37ThemeControlsEnabled();
+    NSUInteger style=K37CurrentStyle();
+    other=other || sync!=k37Blue || ((sync || [mode hasPrefix:@"theme."]) && k37Palette!=style);
+    k37Palette=style; k37Blue=sync;
     gMode = mode;
     gOwn = own;
     return other;
@@ -92,9 +100,12 @@ static BOOL lemPaintWords(NSMutableAttributedString *words, UITraitCollection *t
             if (cg && CFGetTypeID((__bridge CFTypeRef)cg) == CGColorGetTypeID()) color = [UIColor colorWithCGColor:(__bridge CGColorRef)cg];
         }
         if (![color isKindOfClass:UIColor.class]) return;
+        if (k37Blue && K37IsFacebookBlue(color,traits)) {
+            [runs addObject:@[[NSValue valueWithRange:range],color,@(-2)]]; return;
+        }
         if (!gMode) { if (ours) [runs addObject:@[ [NSValue valueWithRange:range], color, @(-1) ]]; return; }
         CGFloat part = lemPlain(color, traits);
-        if (part > 0) [runs addObject:@[ [NSValue valueWithRange:range], color, @(part) ]];
+        if (part > 0 || ours) [runs addObject:@[ [NSValue valueWithRange:range], color, @(part>0 ? part : -1) ]];
     }];
     if (!runs.count) return NO;
     BOOL one = [gMode isEqualToString:@"custom"];
@@ -104,6 +115,12 @@ static BOOL lemPaintWords(NSMutableAttributedString *words, UITraitCollection *t
     for (NSArray *run in runs) {
         NSRange range = [run[0] rangeValue];
         CGFloat part = [run[2] doubleValue];
+        if (part == -2) {
+            UIColor *original=run[1];
+            [words addAttribute:kOriginal value:original range:range];
+            lemPut(words,[K37ControlInk(traits) colorWithAlphaComponent:CGColorGetAlpha(original.CGColor)],range);
+            continue;
+        }
         if (part < 0) { lemPut(words, run[1], range); [words removeAttribute:kOriginal range:range]; continue; }
         [words addAttribute:kOriginal value:run[1] range:range];
         if (one) { lemPut(words, lemInk(0, part, traits), range); continue; }
@@ -120,7 +137,7 @@ static BOOL lemPaintWords(NSMutableAttributedString *words, UITraitCollection *t
 }
 
 static NSAttributedString *lemPainted(NSAttributedString *words, UITraitCollection *traits) {
-    if (!gMode || !words.length || ![words isKindOfClass:NSAttributedString.class]) return words;
+    if (![words isKindOfClass:NSAttributedString.class] || !words.length) return words;
     NSMutableAttributedString *copy = [words mutableCopy];
     return lemPaintWords(copy, traits) ? copy : words;
 }
@@ -133,7 +150,7 @@ static BOOL lemIsOurs(UIView *view) {
     int up = 0;
     for (UIResponder *at = view; at && up < 60; at = at.nextResponder, up++) {
         const char *name = class_getName(object_getClass(at));
-        if (!strncmp(name, "LEM", 3) || (!strncmp(name, "FBP", 3) && name[3] >= 'A' && name[3] <= 'Z') || !strncmp(name, "UIAlert", 7) || !strncmp(name, "_UIAlert", 8)) return YES;
+        if (!strncmp(name,"K37",3) || !strncmp(name,"FK3VN",5) || !strncmp(name, "LEM", 3) || (!strncmp(name, "FBP", 3) && name[3] >= 'A' && name[3] <= 'Z') || !strncmp(name, "UIAlert", 7) || !strncmp(name, "_UIAlert", 8)) return YES;
         if ([at isKindOfClass:UIViewController.class]) break; // the page it is on is enough
     }
     return NO;
@@ -141,7 +158,7 @@ static BOOL lemIsOurs(UIView *view) {
 
 static void lemPaintLabel(UILabel *label) {
     UIColor *before = objc_getAssociatedObject(label, kLabelOriginal);
-    if ((!gMode && !before) || gPainting || !label.window || lemIsOurs(label)) return;
+    if (gPainting || !label.window || lemIsOurs(label)) return;
     UIColor *now = before ?: label.textColor;
     if (!now) return;
     UITraitCollection *traits = lemTraits(label.traitCollection);
@@ -149,12 +166,15 @@ static void lemPaintLabel(UILabel *label) {
     NSAttributedString *words = label.attributedText;
     NSRange first = NSMakeRange(0, 0);
     if (words.length) [words attribute:NSForegroundColorAttributeName atIndex:0 longestEffectiveRange:&first inRange:NSMakeRange(0, words.length)];
-    if (words.length && first.length < words.length) {
+    if (words.length && (first.length < words.length || [words attribute:kOriginal atIndex:0 effectiveRange:NULL])) {
         NSMutableAttributedString *copy = [words mutableCopy];
         if (lemPaintWords(copy, traits)) label.attributedText = copy;
     } else {
         CGFloat part = gMode ? lemPlain(now, traits) : 0;
-        if (part > 0) {
+        if (k37Blue && K37IsFacebookBlue(now,traits)) {
+            objc_setAssociatedObject(label,kLabelOriginal,now,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            label.textColor=[K37ControlInk(traits) colorWithAlphaComponent:CGColorGetAlpha(now.CGColor)];
+        } else if (part > 0) {
             objc_setAssociatedObject(label, kLabelOriginal, now, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             label.textColor = lemInk(0.36, part, traits);
         } else if (before) {
@@ -170,8 +190,14 @@ static void lemPaintLabel(UILabel *label) {
 %hook UILabel
 
 - (void)setTextColor:(UIColor *)color {
-    if (gPainting || (!gMode && !objc_getAssociatedObject(self, kLabelOriginal))) { %orig; return; }
+    if (gPainting || (!k37PaintText() && !objc_getAssociatedObject(self, kLabelOriginal))) { %orig; return; }
     objc_setAssociatedObject(self, kLabelOriginal, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (k37Blue && self.window && K37IsFacebookBlue(color,self.traitCollection) && !lemIsOurs(self)) {
+        objc_setAssociatedObject(self,kLabelOriginal,color,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UIColor *ink=[K37ControlInk(self.traitCollection) colorWithAlphaComponent:CGColorGetAlpha(color.CGColor)];
+        %orig(ink);
+        return;
+    }
     CGFloat part = gMode && color && self.window && !lemIsOurs(self) ? lemPlain(color, lemTraits(self.traitCollection)) : 0;
     if (part <= 0) { %orig; return; }
     objc_setAssociatedObject(self, kLabelOriginal, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -180,14 +206,15 @@ static void lemPaintLabel(UILabel *label) {
 
 - (void)setAttributedText:(NSAttributedString *)words {
     %orig;
-    if (gPainting || !gMode || !self.window) return;
+    if (gPainting) return;
     objc_setAssociatedObject(self, kLabelOriginal, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!k37PaintText() || !self.window) return;
     lemPaintLabel(self);
 }
 
 - (void)didMoveToWindow {
     %orig;
-    if (self.window && (gMode || objc_getAssociatedObject(self, kLabelOriginal))) lemPaintLabel(self);
+    if (self.window && (k37PaintText() || objc_getAssociatedObject(self, kLabelOriginal))) lemPaintLabel(self);
 }
 
 %end
@@ -200,7 +227,7 @@ static void lemPaintLabel(UILabel *label) {
 
 %hook FBRichTextLayer
 - (void)setAttributedString:(NSAttributedString *)words {
-    if (!gMode) { %orig; return; }
+    if (!k37PaintText()) { %orig; return; }
     NSAttributedString *shown = words;
     id owner = [(CALayer *)self delegate];
     @try { shown = lemPainted(words, lemTraits([owner isKindOfClass:UIView.class] ? ((UIView *)owner).traitCollection : nil)); } @catch (__unused NSException *e) {}
@@ -233,7 +260,7 @@ static BOOL lemPaintContext(id context, UITraitCollection *traits) {
 
 %hook FoATextKitView
 - (void)setFoAContext:(FoATextKitContext *)context {
-    if (gMode && context) lemPaintContext(context, lemTraits(((UIView *)self).traitCollection));
+    if (k37PaintText() && context) lemPaintContext(context, lemTraits(((UIView *)self).traitCollection));
     %orig;
 }
 %end
@@ -247,7 +274,10 @@ static void lemRepaint(UIView *view, int depth) {
     Class rich = objc_getClass("FBRichTextLayer"), foa = objc_getClass("FoATextKitView");
     if (rich && [view.layer isKindOfClass:rich] && [view respondsToSelector:@selector(attributedString)]) {
         id words = [view performSelector:@selector(attributedString)];
-        if ([words isKindOfClass:NSAttributedString.class]) [(FBRichTextLayer *)view.layer setAttributedString:words];
+        if ([words isKindOfClass:NSAttributedString.class]) {
+            NSAttributedString *shown=k37PaintText()?words:lemPainted(words,lemTraits(view.traitCollection));
+            [(FBRichTextLayer *)view.layer setAttributedString:shown];
+        }
     } else if (foa && [view isKindOfClass:foa]) {
         Ivar ivar = class_getInstanceVariable(foa, "_ctx");
         if (ivar && lemPaintContext(object_getIvar(view, ivar), lemTraits(view.traitCollection))) { [view setNeedsDisplay]; [view.layer setNeedsDisplay]; }

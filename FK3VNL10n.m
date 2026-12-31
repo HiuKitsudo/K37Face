@@ -1,22 +1,25 @@
 #import "FK3VNL10n.h"
 #import "FK3VNPrefs.h"
 #import <dlfcn.h>
+#import "K37StandaloneResources.h"
 #import "FK3VNEmbedded.inc"
 
+#ifndef FK3VN_STANDALONE
 // Dùng làm "mốc" để dladdr xác định file .dylib nào đang chạy đoạn code này,
 // từ đó suy ra thư mục chứa nó (đường dẫn tuyệt đối của FK3VN.dylib khi đã
 // được nạp vào tiến trình Facebook — dù cài qua deb, TrollFools hay nhúng IPA).
 static void FK3VNL10nAnchorSymbol(void) {}
+#endif
 
 static NSString *const kFK3VNSystemLanguageSentinel = @"system";
 
 static NSBundle *FK3VNBaseResourceBundle(void) {
-#ifdef FK3VN_STANDALONE
-    return NSBundle.mainBundle; // use the compiled tables below
-#endif
     static NSBundle *bundle;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+#ifdef FK3VN_STANDALONE
+        bundle = K37StandaloneResources(@"FK3VN.bundle", @"com.kitsudo.fk3vn.resources");
+#else
         NSMutableArray<NSString *> *candidates = [NSMutableArray array];
 
         // 1) Cạnh chính file dylib đang chạy — bao phủ TrollFools (dylib +
@@ -55,6 +58,7 @@ static NSBundle *FK3VNBaseResourceBundle(void) {
             NSLog(@"[FK3VN] KHÔNG tìm thấy FK3VN.bundle ở bất kỳ đường dẫn nào đã thử: %@ — giao diện sẽ hiển thị key thô thay vì tiếng Việt/Anh.", candidates);
             bundle = [NSBundle mainBundle];
         }
+#endif
     });
     return bundle;
 }

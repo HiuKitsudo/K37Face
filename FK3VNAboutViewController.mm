@@ -68,29 +68,11 @@
     return section == 1 ? FK3VNL(@"fk_thanks_note") : nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"credit"];
-    if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"credit"];
-        cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-        cell.textLabel.adjustsFontForContentSizeCategory = YES;
-        cell.textLabel.numberOfLines = 0;
-        cell.detailTextLabel.numberOfLines = 0;
-        cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
-        cell.detailTextLabel.adjustsFontForContentSizeCategory = YES;
-        cell.separatorInset = UIEdgeInsetsMake(0,62,0,0);
-        UIImageView *arrow = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.right"]];
-        arrow.tintColor = UIColor.tertiaryLabelColor;
-        cell.accessoryView = arrow;
-        cell.accessibilityTraits |= UIAccessibilityTraitLink;
-    }
     NSDictionary *item = self.groups[path.section][path.row];
+    UITableViewCell *cell=K37CreditCell(tableView,item[@"key"],item[@"title"],item[@"note"]);
     UIImageView *linkIndicator=(UIImageView *)cell.accessoryView;
     linkIndicator.image=[UIImage systemImageNamed:item[@"text"] ? @"chevron.forward" : @"arrow.up.right"];
     cell.accessibilityTraits = item[@"text"] ? UIAccessibilityTraitButton : UIAccessibilityTraitLink;
-    cell.imageView.image = FK3VNMenuIcon(item[@"key"]);
-    cell.textLabel.text = item[@"title"];
-    cell.detailTextLabel.text = item[@"note"];
     cell.accessibilityIdentifier = item[@"key"];
     return cell;
 }

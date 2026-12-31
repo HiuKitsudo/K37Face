@@ -21,3 +21,6 @@ FOUNDATION_EXPORT void K37ShowSectionHeader(UITableView *table, NSString *title,
 FOUNDATION_EXPORT NSString *K37PaletteName(void);
 FOUNDATION_EXPORT UIImage *K37Wallpaper(void);
 FOUNDATION_EXPORT UIColor *K37BarTone(void);
+
+FOUNDATION_EXPORT void K37PreviewVisibility(UITableView *table,CGFloat visibility);
+FOUNDATION_EXPORT UIImage *K37WelcomeEmblem(void);

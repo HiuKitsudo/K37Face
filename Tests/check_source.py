@@ -9,8 +9,14 @@ rows = re.findall(r'(?:row|toggle)\(@"(\w+)"',ui)
 assert len(rows) == len(set(rows)) and len(rows)>=52
 actions = re.findall(r'row\(@"(\w+)", NO, nil, nil\)',ui)
 prefs=dict(re.findall(r'@"(\w+)":(FBPKey\w+|@"fk19\.\w+")',ui.split('- (NSString *)extraPreference:')[1].split('}[key]')[0]))
-assert len(prefs)==20 and set(prefs)<=set(actions)
+assert len(prefs)==23 and set(prefs)<=set(actions)
+diagnostics=read('K37NotificationStatus.m')
+registered=set(re.findall(r'@"(k_\w+)"',diagnostics.split('static NSArray<NSString *> *K37CheckKeys(void) {')[1].split('}',1)[0]))
+assert registered=={'k_permission','k_bundleid','k_signing','k_service','k_push','k_bridge','k_share','k_ents'}
+assert registered<=set(actions) and 'K37ShowCheck(self,key,self.notificationValues)' in ui
+assert 'K37IsNotifyCheck(key)' in ui and 'K37AskPhotos(self,' in ui and 'K37TestNotice(self)' in ui
 for key in actions:
+    if key in registered: continue
     assert key in prefs or f'isEqualToString:@"{key}"' in ui,key
 features = '\n'.join(p.read_text('utf8') for p in (root/'Plus/Features').rglob('*') if p.suffix in {'.m','.mm','.xm'})
 for setting in re.findall(r'toggle\(@"\w+", (FBPKey\w+)\)',ui):
@@ -31,7 +37,7 @@ for name in ['FK3VN','FK3VNPlus']:
     bundle = root/'layout/Library/Application Support'/f'{name}.bundle'
     assert plistlib.loads((bundle/'Info.plist').read_bytes())['CFBundleName']==name
 langs=list((root/'layout/Library/Application Support/FK3VN.bundle').glob('*.lproj/Localizable.strings'))
-assert len(langs)==6
+assert len(langs)==10
 embedded = read('FK3VNEmbedded.inc')
 for p in langs:
     data = re.findall(r'^"(\w+)" = (".*");$',p.read_text('utf8'),re.M)
@@ -62,3 +68,66 @@ for locale in langs:
     for val in set(styles)-{'season'}:
         assert f'"nv_{val}" = ' in text,val
 print('New choices, actions, frame labels, privacy and playback checks passed.')
+
+# Reuse must leave the same icon and label column regardless of accessory.
+assert 'cell.imageView.image = FK3VNMenuIcon(key)' not in ui
+assert '[_tile.widthAnchor constraintEqualToConstant:27]' in ui and 'line.spacing=11;' in ui
+assert 'self.choice.hidden=!value.length' in ui
+assert ui.index('row(@"fk_manager"') < ui.index('row(@"k_photo_access"') < ui.index('*group_play = @[')
+assert 'PHAccessLevelAddOnly' in diagnostics and 'PHAccessLevelReadWrite' not in diagnostics
+assert 'PHAuthorizationStatusNotDetermined && K37HasAddDescription()' in diagnostics
+assert 'SecItemCopyMatching' not in diagnostics and 'UNTimeIntervalNotificationTrigger' in diagnostics
+story=read('FBPStoryDownloader.xm')
+assert 'K37RefreshStory(' in story and 'epoch!=storyEpoch' in story and 'K37AwaitStory(' in story
+assert 'button.userInteractionEnabled = YES' in story and 'K37StoryLayout(' in read('FBPStoryHooks.xm')
+assert 'K37ResolveVariants(item,YES' in read('FBPDownloadVariants.m')
+assert 'K37ResolveVariants(item,NO' in read('FBPDownloadVariants.m')
+assert 'addObjectsFromArray:v.subviews' in read('FBPReelsDownloader.xm')
+assert 'K37ActiveReel(&active)' in core and 'pendingSerial!=serial' in core
+
+# Media test. Each optional selector must remain independent on mixed OS builds.
+hdr = read("FBPHDRHooks.xm")
+registered = re.findall(r'%init\((\w+)\)', hdr)
+assert sorted(registered) == sorted(re.findall(r'%group (\w+)', hdr))
+assert len(registered) == len(set(registered))
+assert 'K37LegacyPlayerModes' in hdr and 'K37FloatStrength' in hdr
+assert 'K37ScreenNowf' in hdr and 'K37ScreenNowd' in hdr
+assert 'setBrightness:' not in hdr and 'setBrightness:' not in read("FBPOSNoticeHooks.xm")
+reminder = read('FBPOSNoticeHooks.xm')
+for suffix in ['OSPage', 'OSStrip', 'AppPage', 'AppStrip']:
+    assert reminder.count('%init(K37' + suffix + ')') == 1
+assert reminder.count('if (K37FilterAvailable(') == 4
+assert 'K37InspectOptionalReminder(self)' in read('K37ThemeButtons.xm')
+assert 'presenter.presentedViewController!=sheet' in reminder and 'sheet.isModalInPresentation' in reminder
+assert 'K37IsUpgradeContainer(vc)' in reminder and 'FBPKeyHideOSNotice' in reminder
+assert 'UIWindowLevelAlert' in hdr and 'K37ReminderSummary()' in read('FK19Services.m')
+assert 'K37RenewVariant(retryVariant,refresh)' in story
+assert 'K37RenewVariant(retryVariant,refresh)' in read('FBPReelsDownloader.xm')
+assert 'K37RetryCompatible' in read('FBPDownloadVariants.m')
+assert 'candidate.displayLabel.lowercaseString' in read('FBPDashManifest.m')
+print('Independent HDR paths, reminders, quality and retry wiring passed.')
+
+for key in ['k_latest', 'k_hide_cta', 'k_best_play', 'k_plate', 'k_titlefont', 'k_titlemode', 'k_titleshine', 'k_fall', 'k_welcome', 'k_countfeed', 'k_countgrey']:
+    assert key in rows, key
+assert 'K37CountLocal(bucket)' in read('FBPFeedHooks.xm')
+assert 'K37CountGrey(view)' in read('FBPOLEDHooks.xm')
+assert 'K37SessionCounts()' in read('FK19Services.m')
+assert 'K37WelcomeFrom(self,YES)' in ui and 'K37WelcomeFrom(self,NO)' in ui
+assert 'k37ExternalLaunch' in read('K37LatestFeed.xm')
+assert 'FBPHasKnownFactory' in read('K37MessengerBar.xm')
+assert 'height <= 0 || rung == best' in read('K37PlaybackQuality.xm')
+print('Media feature checks passed.')
+guide = read('K37WelcomeController.m')
+assert 'UIAlertController' not in guide and 'UIModalPresentationOverFullScreen' in guide
+for key in ['K37WelcomeEmblem()', 'K37Accent(YES)', 'k_guide_hide', 'k_guide_start', 'k_guide_menu',
+            'K37GuideShown', 'K37GuideActive','hideGuide.on','contentLayoutGuide','frameLayoutGuide']:
+    assert key in guide, key
+assert 'com.kitsudo.k37face.guideSeen' not in ui
+reel=read('FK19Playback.xm')
+for key in ['videoPlaybackControllerDidFinishPlayback:', 'K37InstallFinishReel();', 'K37FinishedReel(self,player);',
+            'K37HitAllowed', 'K37ContainingPager', 'K37OnPage', 'K37CanScheduleReel', 'K37NextOffset',
+            'K37SamePage','K37ReelDestination','UIApplicationWillResignActiveNotification']:
+    assert key in reel,key
+assert 'K37ReelReport()' in read('FK19Services.m')
+assert 'K37FinishReel' not in read('LEMExtras.xm')
+print('K37Face welcome and native Reels completion wiring passed.')

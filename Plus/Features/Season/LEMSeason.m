@@ -1,3 +1,6 @@
+#import "K37LayoutMetrics.h"
+#import "K37Gallery.h"
+#import "K37WallpaperController.h"
 #import "K37HomeView.h"
 // See LEMSeason.h. Where the ground goes is decided in FBPOLEDHooks.xm, which already
 // knows every dark surface of the app.
@@ -40,11 +43,17 @@ static NSString *lemPicked(void) {
 BOOL LEMSeasonRefresh(void) {
     NSString *theme = lemPicked();
     CGFloat shade = 1 - MIN(MAX([FBPPrefs.shared doubleForKey:FBPKeyLemSeasonClear], 0.2), 0.82);
-    if (FBPEnabled(@"k37.globalTheme")) shade=.49;
+    BOOL global=FBPEnabled(@"k37.globalTheme");
+    if (global) shade=K37WallShade();
+    static NSString *lastWall;
+    NSString *wall=global ? [NSString stringWithFormat:@"%@:%d:%@",
+        [FBPPrefs.shared stringForKey:@"k37.wall.revision"],FBPEnabled(@"k37.wall.photo"),[FBPPrefs.shared stringForKey:@"k37.palette"]] : @"";
+    BOOL changedWall=![wall isEqualToString:lastWall];
+    lastWall=wall;
     BOOL other = !(theme == gTheme || [theme isEqualToString:gTheme]) || (theme && fabs(shade - gShade) > 0.004);
     gTheme = theme;
     gShade = shade;
-    return other;
+    return other || changedWall;
 }
 
 NSString *LEMSeasonTheme(void) { return gTheme; }
@@ -117,14 +126,62 @@ static NSArray<UIColor *> *lemRow(const uint32_t *all) {
     return row;
 }
 
-NSArray<UIColor *> *LEMSeasonFill(NSString *theme) { return lemRow(lemColours(theme)->fill); }
-NSArray<UIColor *> *LEMSeasonEdge(NSString *theme) { return lemRow(lemColours(theme)->edge); }
+// The 16 illustrated seasons use their original ramps. The 19 K37 styles
+// have distinct palettes, even when they share a particle asset or season.
+static BOOL controlsEnabled;
+static NSUInteger currentStyle;
+static UIColor *brightInk,*deepInk;
+static NSArray<UIColor *> *buttonRamp,*borderRamp;
+static UIColor *K37Mix(UIColor *a,UIColor *b,CGFloat t) {
+    CGFloat r=0,g=0,b1=0,r2=0,g2=0,b2=0;
+    [a getRed:&r green:&g blue:&b1 alpha:NULL]; [b getRed:&r2 green:&g2 blue:&b2 alpha:NULL];
+    return [UIColor colorWithRed:r+(r2-r)*t green:g+(g2-g)*t blue:b1+(b2-b1)*t alpha:1];
+}
+static void K37LoadControls(void) {
+    controlsEnabled=FBPEnabled(FBPKeyLemSeasonButtons);
+    currentStyle=K37CurrentStyle();
+    brightInk=currentStyle<19 ? K37Accent(YES) : lemRGB(lemColours(K37PaletteName())->tint);
+    deepInk=K37Accent(NO);
+    buttonRamp=@[K37Mix(deepInk,brightInk,.29),deepInk,K37Mix(deepInk,UIColor.blackColor,.25)];
+    borderRamp=@[K37Mix(brightInk,UIColor.whiteColor,.38),brightInk,K37Mix(deepInk,brightInk,.48),brightInk];
+}
+BOOL K37ThemeControlsEnabled(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        K37LoadControls();
+        [NSNotificationCenter.defaultCenter addObserverForName:FBPSettingsDidChangeNotification object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n){ K37LoadControls(); }];
+    });
+    return controlsEnabled;
+}
+UIColor *K37ControlInk(UITraitCollection *traits) {
+    K37ThemeControlsEnabled();
+    return traits.userInterfaceStyle==UIUserInterfaceStyleLight ? deepInk : brightInk;
+}
+BOOL K37IsFacebookBlue(UIColor *color,UITraitCollection *traits) {
+    if (![color isKindOfClass:UIColor.class]) return NO;
+    CGFloat r=0,g=0,b=0,a=0;
+    UIColor *shown=traits ? [color resolvedColorWithTraitCollection:traits] : color;
+    if (![shown getRed:&r green:&g blue:&b alpha:&a]) return NO;
+    return K37BlueComponents(r,g,b,a);
+}
+NSArray<UIColor *> *LEMSeasonFill(NSString *theme) {
+    K37ThemeControlsEnabled();
+    if (currentStyle<19 && [theme isEqualToString:K37PaletteName()]) return buttonRamp;
+    return lemRow(lemColours(theme)->fill);
+}
+NSArray<UIColor *> *LEMSeasonEdge(NSString *theme) {
+    K37ThemeControlsEnabled();
+    if (currentStyle<19 && [theme isEqualToString:K37PaletteName()]) return borderRamp;
+    return lemRow(lemColours(theme)->edge);
+}
 UIColor *LEMSeasonTint(NSString *theme) { return lemRGB(lemColours(theme)->tint); }
 NSArray<UIColor *> *LEMSeasonFlow(NSString *theme) {
-    if (!theme || [theme isEqualToString:K37PaletteName()])
+    if (!theme || (K37CurrentStyle()<19 && [theme isEqualToString:K37PaletteName()]))
         return @[K37Accent(YES), UIColor.whiteColor, K37Accent(YES)];
     return lemRow(lemColours(theme)->flow);
 }
+
 NSString *LEMModeNow(NSString *mode) { return [mode isEqualToString:@"theme"] ? [@"theme." stringByAppendingString:LEMSeasonNow()] : mode; }
 
 UIImage *LEMSeasonArt(NSString *name) {
@@ -198,7 +255,8 @@ void LEMSeasonFitGround(UIView *view) {
         // of them make one picture. Pages as well: that of the feed begins fifteen points
         // down, and its picture did not meet the one of the header (1.1.22). What hangs over
         // the upper edge shows the foot of the picture otherwise (pulled down to refresh).
-        CGFloat top = [view convertPoint:CGPointZero toView:nil].y;
+        // The viewport starts at bounds.origin, not at the start of scroll content.
+        CGFloat top = [view convertPoint:box.origin toView:view.window].y;
         part = top < tall * 0.98; // not there yet: a page about to come up from below
         if (part) slice = CGRectMake(0, top / tall, 1, box.size.height / tall);
     }
@@ -242,6 +300,18 @@ void LEMSeasonLayGround(UIView *view, BOOL bar) {
         told++;
         FBPTraceLine(@"season · ground%@ on %@ %@", bar ? @" (bar)" : @"", NSStringFromClass(view.class), NSStringFromCGRect([view convertRect:view.bounds toView:nil]));
     }
+}
+
+void K37RefreshVisibleGrounds(UIImage *image) {
+    if (!image.CGImage || !gTheme || !FBPEnabled(@"k37.globalTheme")) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *view in lemGrounds().allObjects) {
+        LEMSeasonGround *ground=objc_getAssociatedObject(view,kGround);
+        ground.contents=(__bridge id)image.CGImage;
+        ground.contentsScale=image.scale;
+    }
+    [CATransaction commit];
 }
 
 void LEMSeasonFitGrounds(void) {

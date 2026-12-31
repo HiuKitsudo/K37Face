@@ -142,7 +142,14 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"n_notice": @"section_app",
             @"n_newest": @"section_notifications",
             @"k_permission": @"section_notifications",
-            @"k_delivery": @"section_notifications",
+            @"k_bundleid": @"section_notifications",
+            @"k_signing": @"section_notifications",
+            @"k_service": @"section_notifications",
+            @"k_bridge": @"section_notifications",
+            @"k_share": @"section_notifications",
+            @"k_ents": @"section_notifications",
+            @"k_test_push": @"section_notifications",
+            @"k_photo_access": @"section_download",
             @"k_push": @"section_notifications",
             @"k_notify_export": @"section_notifications",
             @"k_hide_reels": @"section_reels",
@@ -159,6 +166,8 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"k_pages": @"section_hide",
             @"k_fonts": @"section_type",
             @"k_theme_buttons": @"section_app",
+            @"k_gallery": @"section_app", @"k_hearts": @"section_app",
+        @"k_wall": @"section_app", @"k_wall_visible": @"section_app",
             @"k_globaltheme": @"section_app",
             @"k_advanced": @"section_profile",
             @"k_title": @"section_profile",
@@ -171,6 +180,17 @@ UIColor *FK3VNGroupTint(NSString *key) {
             @"k_notify": @"section_manage",
             @"n_check": @"section_manage",
             @"n_report": @"section_manage",
+            @"k_latest": @"section_feed",
+            @"k_hide_cta": @"section_feed",
+            @"k_best_play": @"section_play",
+            @"k_plate": @"section_profile",
+            @"k_titlefont": @"section_profile",
+            @"k_titlemode": @"section_profile",
+            @"k_titleshine": @"section_profile",
+            @"k_fall": @"section_app",
+            @"k_welcome": @"section_manage",
+            @"k_countfeed": @"section_manage",
+            @"k_countgrey": @"section_manage",
             @"n_reset": @"section_manage",
         };
         palette = @{
@@ -207,10 +227,23 @@ UIColor *FK3VNGroupTint(NSString *key) {
 
 #include "K37Brand.inc"
 
+UIImage *K37ProductMark(void) {
+    static UIImage *logo;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSData *bytes=[[NSData alloc] initWithBase64EncodedString:K37PlusMark options:0];
+        logo=[[UIImage imageWithData:bytes scale:3] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        if (!logo) logo=[UIImage systemImageNamed:@"crown.fill"];
+    });
+    return logo;
+}
+
 static UIImage *K37VersionImage(NSString *key) {
-    BOOL fb=[key isEqualToString:@"k_facebook"];
-    NSData *data=[[NSData alloc] initWithBase64EncodedString:fb ? K37FBMark : K37PlusMark options:0];
-    UIImage *mark=[UIImage imageWithData:data];
+    UIImage *mark=K37ProductMark();
+    if ([key isEqualToString:@"k_facebook"]) {
+        NSData *data=[[NSData alloc] initWithBase64EncodedString:K37FBMark options:0];
+        mark=[UIImage imageWithData:data];
+    }
     if (!mark) return nil;
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(27,27)];
     UIImage *tile=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
@@ -238,7 +271,14 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"section_app": @"paintbrush.fill",
             @"k_telegram": @"paperplane.fill",
             @"k_permission": @"bell.circle.fill",
-            @"k_delivery": @"clock.fill",
+            @"k_bundleid": @"app.badge.fill",
+            @"k_signing": @"signature",
+            @"k_service": @"puzzlepiece.extension.fill",
+            @"k_bridge": @"link",
+            @"k_share": @"key.fill",
+            @"k_ents": @"list.bullet.rectangle.fill",
+            @"k_test_push": @"bell.badge.fill",
+            @"k_photo_access": @"photo.on.rectangle",
             @"k_push": @"checkmark.shield.fill",
             @"k_notify_export": @"square.and.arrow.up.fill",
             @"k_hide_reels": @"rectangle.slash.fill",
@@ -255,6 +295,8 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"k_pages": @"flag.fill",
             @"k_fonts": @"textformat",
             @"k_theme_buttons": @"paintpalette.fill",
+            @"k_gallery": @"paintpalette.fill", @"k_hearts": @"crown.fill",
+            @"k_wall": @"photo.on.rectangle.angled", @"k_wall_visible": @"sun.max.fill",
             @"k_globaltheme": @"photo.fill",
             @"k_advanced": @"slider.horizontal.3",
             @"k_title": @"rosette",
@@ -375,6 +417,17 @@ UIImage *FK3VNMenuIcon(NSString *key) {
             @"k_notify": @"bell.badge.fill",
             @"n_check": @"arrow.triangle.2.circlepath",
             @"n_report": @"doc.text.magnifyingglass",
+            @"k_latest": @"clock.arrow.circlepath",
+            @"k_hide_cta": @"message.fill",
+            @"k_best_play": @"play.rectangle.fill",
+            @"k_plate": @"rectangle.fill",
+            @"k_titlefont": @"textformat",
+            @"k_titlemode": @"paintpalette.fill",
+            @"k_titleshine": @"sparkles",
+            @"k_fall": @"leaf.fill",
+            @"k_welcome": @"book.fill",
+            @"k_countfeed": @"chart.bar.fill",
+            @"k_countgrey": @"square.grid.2x2.fill",
         };
     });
     if (cache[key]) return cache[key];
