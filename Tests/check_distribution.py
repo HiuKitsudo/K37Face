@@ -11,6 +11,7 @@ def read(name):
 
 
 version = re.search(r"^Version: ([0-9.]+)$", read("control"), re.M)[1]
+assert plistlib.loads((root / "K37Face.plist").read_bytes()) == {"Filter": {"Bundles": ["com.facebook.Facebook"]}}
 assert '#define K37_DEFAULT_WORDMARK @"K37Face"' in read("Plus/Core/FBPlus.h")
 wordmark = read("Plus/Features/AppChrome/LEMWordmark.xm")
 assert "saved.length ? saved : K37_DEFAULT_WORDMARK" in wordmark
